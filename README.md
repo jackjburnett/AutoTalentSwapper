@@ -14,7 +14,7 @@ Open **Settings → AddOns → AutoTalentSwapper**. You can also type `/ats` or 
 
 Choose **Suggest** (default) for a Yes/No prompt or **Automatic** to request the change immediately. The mode applies to all specializations on this character.
 
-The **Specialization** dropdown starts on your active spec. Choose any spec for your class to edit its seven assignments without switching specs in game. Each dropdown lists that spec's saved talent loadouts. Choose **None** (default) to leave your talents alone in that environment. Only your active spec's rules can trigger a swap.
+The **Specialization** dropdown starts on your active spec. Choose any spec for your class to edit its assignments without switching specs in game. Each dropdown lists that spec's saved talent loadouts. Choose **None** (default) to leave your talents alone in that environment. Only your active spec's rules can trigger a swap.
 
 | Environment | Applies to |
 | --- | --- |
@@ -24,11 +24,10 @@ The **Specialization** dropdown starts on your active spec. Choose any spec for 
 | Raids | Raid instances at all difficulties |
 | Battlegrounds, Blitz & RBGs | Regular battlegrounds, rated battlegrounds and Battleground Blitz |
 | Epic Battlegrounds | Alterac Valley, Isle of Conquest, Ashran, Wintergrasp, Slayer's Rise and other large battlegrounds reporting capacity of at least 40 |
-| Open World | Areas outside instances, including cities |
 
 Close the panel to check your current environment. The addon also checks on login, loading screens, specialization changes and relevant game events. Declining a suggestion skips that visit. Use `/ats check` to try the current rule again. A successful switch prints a local chat message.
 
-**None** does not restore your previous build. For example, assign an Open World loadout if you want to switch back when leaving a dungeon.
+Leaving an instance keeps your current talents. The addon ignores any Open World assignments saved by older versions.
 
 For Blitz and rated battlegrounds, assign a loadout under **Battlegrounds, Blitz & RBGs**. The addon retries for up to 10 seconds if talent data is still loading. Type `/ats status` during preparation to see the detected activity, specialization, mode, assigned loadout and any restrictions. This command never changes talents.
 
@@ -44,7 +43,7 @@ For Blitz and rated battlegrounds, assign a loadout under **Battlegrounds, Blitz
 
 Run `lua tests/run.lua` from the repository root with Lua 5.1. The suite loads the files in manifest order with simulated WoW APIs. For local testing, copy the root `.toc` and three `.lua` files into `AddOns\AutoTalentSwapper\`. The version placeholder is replaced only during packaging.
 
-For an in-game check, save two different builds, select the first and assign the second to Open World in Suggest mode. Close the panel, decline, run `/ats check`, then accept. Check the selected build and chat message. Next, set Automatic and assign the first build to Dungeons. Enter a dungeon out of combat and confirm the change before activating a key.
+For an in-game check, save two different builds, select the first and assign the second to Dungeons in Suggest mode. Enter a dungeon, decline the prompt, run `/ats check`, then accept. Check the selected build and chat message. Leave the dungeon and confirm the second build stays active without another prompt.
 
 API references include [Blizzard's loadout code](https://github.com/Gethe/wow-ui-source/blob/live/Interface/AddOns/Blizzard_PlayerSpells/ClassTalents/Blizzard_ClassTalentsFrame.lua), [talent restrictions](https://worldofwarcraft.blizzard.com/en-gb/news/23814291/dragonflight-pre-expansion-update-notes), [arena queue data](https://warcraft.wiki.gg/wiki/API_GetBattlefieldStatus) and [instance IDs](https://warcraft.wiki.gg/wiki/MapID).
 

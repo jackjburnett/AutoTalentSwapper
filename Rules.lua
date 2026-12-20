@@ -7,7 +7,6 @@ addon.environments = {
     { key = "raid", label = "Raids" },
     { key = "bg", label = "Battlegrounds, Blitz & RBGs" },
     { key = "epic", label = "Epic Battlegrounds" },
-    { key = "world", label = "Open World" },
 }
 
 -- GetInstanceInfo returns map instance IDs, distinct from UI map IDs.
@@ -21,8 +20,8 @@ local epicMaps = {
 
 function addon.Environment()
     local _, kind, _, _, capacity, _, _, mapID = GetInstanceInfo()
-    -- Match flags can be available before the instance and queue details.
-    -- A pending queue alone must never change the open-world assignment.
+    -- PvP flags can linger briefly after leaving a match.
+    if kind == "none" then return end
     local battleground = C_PvP.IsBattleground()
     if battleground or kind == "pvp" or kind == "arena" then
         if C_PvP.IsRatedSoloRBG() or C_PvP.IsSoloRBG() or C_PvP.IsRatedBattleground() then
@@ -48,8 +47,6 @@ function addon.Environment()
         return "dungeon"
     elseif kind == "raid" then
         return "raid"
-    elseif kind == "none" then
-        return "world"
     end
 end
 

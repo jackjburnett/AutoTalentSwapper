@@ -188,46 +188,42 @@ for file in io.lines("AutoTalentSwapper.toc") do
     end
 end
 fire("ADDON_LOADED", "AutoTalentSwapper")
-check(metadata.Author and labels[2].text:find("By " .. metadata.Author, 1, true), "show TOC author")
-if metadata.Version:match("^@") then
-    check(labels[2].text == "By " .. metadata.Author, "hide unexpanded version placeholder")
-else
-    check(labels[2].text:find("Version " .. metadata.Version, 1, true), "show packaged version")
-end
-enter("none")
+check(metadata.Author == "Karvel", "TOC author")
+check(labels[2].text == "by Karvel", "show only the short author byline")
+enter("party")
 check(not popup and state.calls == 0, "None by default")
 shortcut:OnClick()
-check(panel.shown and #menus == 9 and menus[1].current == "Suggest", "settings shortcut and defaults")
-local specs, world = menus[2], menus[9]
+check(panel.shown and #menus == 8 and menus[1].current == "Suggest", "settings shortcut and defaults")
+local specs, dungeon = menus[2], menus[5]
 check(specs.current == "Frost (active)" and specs.items.Fire, "defaults to active specialization")
-for i = 3, 9 do
+for i = 3, 8 do
     check(menus[i].current == "None", "unassigned dropdown " .. i)
     menus[i].items["Set 12"]()
 end
 specs.items.Fire()
-for i = 3, 9 do
+for i = 3, 8 do
     local menu = menus[i]
     check(menu.current == "None" and menu.items["Set 13"] and not menu.items["Set 12"],
         "only inactive specialization loadouts in dropdown " .. i)
 end
-world.items["Set 13"]()
+dungeon.items["Set 13"]()
 fire("TRAIT_CONFIG_LIST_UPDATED")
-check(specs.current == "Fire" and world.current == "Set 13", "keep edited specialization on refresh")
-check(addon.Assignment(63, "world") == 13 and addon.Assignment(64, "world") == 12,
+check(specs.current == "Fire" and dungeon.current == "Set 13", "keep edited specialization on refresh")
+check(addon.Assignment(63, "dungeon") == 13 and addon.Assignment(64, "dungeon") == 12,
     "save inactive assignment independently")
-world.items.None()
-check(not addon.Assignment(63, "world") and addon.Assignment(64, "world") == 12,
+dungeon.items.None()
+check(not addon.Assignment(63, "dungeon") and addon.Assignment(64, "dungeon") == 12,
     "None only clears the edited specialization")
-world.items["Set 13"]()
+dungeon.items["Set 13"]()
 local target = addon.Target()
 check(state.spec == 64 and addon.Spec() == 64 and state.calls == 0, "editing never changes active specialization")
 check(target.spec == 64 and target.id == 12, "only active specialization determines the target")
 panel:Hide()
 shortcut:OnClick()
-check(specs.current == "Frost (active)" and world.current == "Set 12" and not world.items["Set 13"],
+check(specs.current == "Frost (active)" and dungeon.current == "Set 12" and not dungeon.items["Set 13"],
     "reopening the panel restores active specialization")
 specs.items.Fire()
-check(world.current == "Set 13", "inactive specialization assignment persists after reopening")
+check(dungeon.current == "Set 13", "inactive specialization assignment persists after reopening")
 panel:Hide()
 tick()
 check(popup and popup.name == "Set 12" and state.calls == 0, "suggest only")
@@ -275,13 +271,15 @@ check(not addon.Environment(), "unsupported instance")
 
 SlashCmdList.AUTOTALENTSWAPPER("")
 menus[1].items.Automatic()
-world.items.None()
+menus[8].items.None()
 state.selected, state.applied = 11, 11
 enter("raid")
 check(state.calls == 1, "defer swaps while editing settings")
 panel:Hide()
-enter("none")
-check(state.calls == 1, "None clears assignment")
+enter("pvp")
+check(addon.Environment() == "epic" and not addon.Assignment(64, "epic") and state.calls == 1,
+    "None clears the epic battleground assignment")
+state.map, state.capacity = 489, 10
 state.combat = true
 enter("raid")
 check(state.calls == 1, "combat")
@@ -381,12 +379,12 @@ state.applied = 12
 fire("TRAIT_CONFIG_UPDATED", 100)
 check(#messages == count + 1, "confirm Ready after active update")
 
--- An interrupted open-world swap can leave the requested build staged
+-- An interrupted raid swap can leave the requested build staged
 -- against the previous loadout. Never discard edits made since that request.
-addon.db.mode, addon.db.rules[64].world = "auto", 12
+addon.db.mode, addon.db.rules[64].raid = "auto", 12
 state.result, state.selected, state.applied = result.LoadInProgress, 11, 11
 state.stageOnLoad, state.rollbacks = true, 0
-enter("none")
+enter("raid")
 fire("CONFIG_COMMIT_FAILED", 99)
 tick()
 check(state.staged and state.rollbacks == 0, "unrelated failure ignored")
@@ -400,7 +398,7 @@ state.timeout()
 tick()
 check(state.rollbacks == 1, "obsolete timeout cannot undo twice")
 
-enter("none")
+enter("raid")
 state.combat = true
 fire("CONFIG_COMMIT_FAILED", 12)
 tick()
@@ -409,44 +407,44 @@ state.combat = false
 fire("PLAYER_REGEN_ENABLED")
 check(not state.staged and state.rollbacks == 2, "undo after combat")
 
-enter("none")
+enter("raid")
 fire("CONFIG_COMMIT_FAILED", 100)
 state.choice = 9
 tick()
 check(state.staged and state.rollbacks == 2, "preserve a different choice on the same node")
 state.staged, state.choice = false, nil
-enter("none")
+enter("raid")
 tick()
 state.rank = 2
 state.timeout()
 tick()
 check(state.staged and state.rollbacks == 2, "preserve rank edits on timeout")
 state.staged, state.rank = false, nil
-enter("none")
+enter("raid")
 tick()
 state.timeout()
 tick()
 check(not state.staged and state.rollbacks == 3, "clean up unchanged edits on timeout")
-enter("none")
+enter("raid")
 fire("CONFIG_COMMIT_FAILED", 100)
 state.active = 101
 tick()
 check(state.staged and state.rollbacks == 3, "leave a different active config alone")
 state.active, state.staged = 100, false
-enter("none")
+enter("raid")
 fire("CONFIG_COMMIT_FAILED", 100)
 state.staged = false
 tick()
 check(state.rollbacks == 3, "Blizzard already cleared the edits")
 state.stageOnLoad = false
-enter("none")
+enter("raid")
 state.staged = true
 fire("CONFIG_COMMIT_FAILED", 100)
 tick()
 check(state.staged and state.rollbacks == 3, "do not undo unrecognized edits")
 state.staged, state.stageOnLoad = false, true
 addon.db.mode = "suggest"
-enter("none")
+enter("raid")
 answer(true)
 fire("CONFIG_COMMIT_FAILED", 100)
 tick()
@@ -461,7 +459,7 @@ addon.db.mode = "suggest"
 enter("none")
 fire("UPDATE_BATTLEFIELD_STATUS")
 tick()
-check(addon.Environment() == "world" and not popup and state.calls == 0, "queues alone do not trigger PvP rules")
+check(addon.Environment() == nil and not popup and state.calls == 0, "queues alone do not trigger PvP rules")
 
 state.kind, state.size, state.queuedOnly = "arena", 2, false
 state.map, state.matchState = 489, match.StartUp
@@ -539,4 +537,32 @@ fire("PVP_MATCH_ACTIVE")
 fire("PLAYER_ENTERING_BATTLEGROUND")
 tick()
 check(state.calls == 4, "new active configuration restarts checks without multiple requests")
+state.applied = 12
+fire("TRAIT_CONFIG_UPDATED", 100)
+tick()
+
+-- Older saved variables may still contain a world rule. Neither this rule
+-- nor lingering match flags should restore a build on leaving an instance.
+addon.db.rules[64] = { world = 11, bg = 11, dungeon = 11 }
+for _, mode in ipairs({ "auto", "suggest" }) do
+    addon.db.mode = mode
+    if mode == "suggest" then
+        enter("party")
+        check(popup and popup.data.key == "dungeon", "instance offer before returning to the world")
+    end
+    fire("PLAYER_LEAVING_WORLD")
+    enter("none")
+    check(addon.Environment() == nil and not addon.Target() and not popup and state.calls == 4,
+        mode .. " ignores the old world assignment after zoning out")
+    state.queuedOnly, state.battleground, state.rated = true, true, true
+    fire("UPDATE_BATTLEFIELD_STATUS")
+    tick()
+    check(addon.Environment() == nil and not popup and state.calls == 4,
+        mode .. " ignores stale battleground flags outside an instance")
+    SlashCmdList.AUTOTALENTSWAPPER("check")
+    tick()
+    check(not popup and state.calls == 4 and state.selected == 12,
+        mode .. " manual check cannot swap outside an instance")
+    state.queuedOnly, state.battleground, state.rated = false, false, false
+end
 log(checks .. " checks passed")

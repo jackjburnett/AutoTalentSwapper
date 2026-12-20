@@ -53,8 +53,12 @@ local function selected(target)
 end
 
 function addon.Status()
-    local _, spec = addon.Spec()
     local _, kind = GetInstanceInfo()
+    if kind == "none" then
+        message("Outside an instance. Your talents will stay as they are.")
+        return
+    end
+    local _, spec = addon.Spec()
     local key = addon.Environment()
     local label = kind or "Unknown"
     for _, env in ipairs(addon.environments) do
@@ -220,7 +224,8 @@ local function evaluate(retries)
     local target, unavailable = addon.Target()
     local bg = target and isBG(target.key)
     if not target and unavailable then
-        bg = C_PvP.IsBattleground() or select(2, GetInstanceInfo()) == "pvp"
+        local _, kind = GetInstanceInfo()
+        bg = kind == "pvp" or (kind ~= "none" and C_PvP.IsBattleground())
     end
     retries = retries or (bg and 10 or 3)
     if not sameRule(target, offered) then dismiss() end

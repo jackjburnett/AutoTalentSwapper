@@ -115,12 +115,7 @@ function addon.SetupSettings()
     panel:Hide()
     text("GameFontNormalLarge", 16, 16, addonName)
     local author = C_AddOns.GetAddOnMetadata(addonName, "Author")
-    local version = C_AddOns.GetAddOnMetadata(addonName, "Version")
-    local credit = "By " .. author
-    if version and not version:match("^@") then
-        credit = credit .. "  |cff888888/|r  Version " .. version
-    end
-    text("GameFontHighlightSmall", 16, 38, credit)
+    text("GameFontHighlightSmall", 16, 38, "by " .. author)
 
     mode = dropdown("Swap mode (all specs)", 64)
     mode:SetupMenu(function(_, root)
@@ -136,9 +131,10 @@ function addon.SetupSettings()
     for index, environment in ipairs(addon.environments) do
         addRuleMenu(environment, 204 + (index - 1) * 40)
     end
-    text("GameFontHighlightSmall", 24, 500,
+    local footerY = 220 + #addon.environments * 40
+    text("GameFontHighlightSmall", 24, footerY,
         "Close settings to apply. Use /ats status to inspect the current rule or /ats check to retry.")
-    text("GameFontHighlightSmall", 24, 526,
+    text("GameFontHighlightSmall", 24, footerY + 26,
         "Swaps require being out of combat, before a Mythic+ key starts or during PvP preparation.")
 
     panel:SetScript("OnShow", function()
