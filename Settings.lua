@@ -54,6 +54,10 @@ local function addRuleMenu()
     local row = { button = button, label = label }
     dropdowns[#dropdowns + 1] = row
     button:SetDefaultText("None")
+    button:SetSelectionText(function()
+        if addon.HasMixedAssignments(editedSpec, row.key) then return "Advanced Setup" end
+        -- Returning nil lets Blizzard display the selected loadout as usual.
+    end)
     button:SetupMenu(function(_, root)
         local spec = editedSpec
         local key = row.key

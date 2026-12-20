@@ -144,9 +144,17 @@ local widget = {
         return label
     end,
     SetupMenu = function(self, fn) self.generate = fn end,
-    GenerateMenu = function(self) self.items, self.current = {}, nil; self.generate(self, self) end,
+    SetSelectionText = function(self, fn) self.selectionText = fn end,
+    GenerateMenu = function(self)
+        self.items, self.current = {}, nil
+        self.generate(self, self)
+        self.display = self.selectionText and self.selectionText() or self.current
+    end,
     CreateRadio = function(self, label, selected, choose, id)
-        self.items[label] = function() choose(id) end
+        self.items[label] = function()
+            choose(id)
+            self:GenerateMenu()
+        end
         if selected(id) then self.current = label end
         return self
     end,
@@ -784,6 +792,9 @@ end
 local arenas, battlegrounds = menus[5], menus[6]
 check(menus[3].current == "Set 12" and menus[4].current == "Set 14", "both modes share dungeon and raid choices")
 check(arenas.current == "None" and battlegrounds.current == "None", "grouped PvP assignments start at None")
+check(arenas.display == "Advanced Setup" and battlegrounds.display == "Advanced Setup",
+    "both mixed groups show Advanced Setup while None remains selected")
+check(menus[3].display == "Set 12" and menus[4].display == "Set 14", "mixed groups leave PvE labels alone")
 check(not addon.Target(), "unassigned basic Arenas ignores the advanced bracket")
 state.kind, state.map = "pvp", 489
 check(not addon.Target(), "unassigned basic Battlegrounds ignores the advanced BG choice")
@@ -791,14 +802,18 @@ check(frost.arena2 == 11 and frost.arena3 == 14 and frost.shuffle == 11
     and frost.bg == 12 and frost.blitz == 11 and frost.epic == 12,
     "switching to basic mode leaves existing detailed rules intact")
 arenas.items["Set 12"]()
+check(arenas.display == "Set 12" and battlegrounds.display == "Advanced Setup",
+    "choosing one group clears only its own Advanced Setup label")
 check(arenaChoices(frost, 12) and frost.bg == 12 and frost.blitz == 11 and frost.epic == 12,
     "Arenas updates only the three arena rules")
 battlegrounds.items["Set 14"]()
+check(battlegrounds.display == "Set 14", "uniform Battlegrounds shows the selected set")
 check(battlegroundChoices(frost, 14) and arenaChoices(frost, 12),
     "Battlegrounds updates all three BG rules without changing arenas")
 specs.items.Fire()
 check(not advanced:GetChecked() and arenas.current == "None" and battlegrounds.current == "None",
     "basic mode is character-wide but grouped rules are per spec")
+check(arenas.display == "None" and battlegrounds.display == "None", "uniform empty groups display None")
 arenas.items["Set 13"]()
 battlegrounds.items["Set 13"]()
 local fireRules = addon.db.rules[63]
@@ -823,11 +838,13 @@ checkRule("arena3", 12)
 state.shuffle = true
 checkRule("shuffle", 12)
 arenas.items.None()
+check(arenas.display == "None", "clearing all arena choices displays None")
 check(not addon.Target() and arenaChoices(frost, nil) and battlegroundChoices(frost, 14),
     "Arenas None clears the group and all three arena choices")
 arenas.items["Set 12"]()
 state.kind, state.shuffle = "pvp", false
 battlegrounds.items.None()
+check(battlegrounds.display == "None", "clearing all BG choices displays None")
 check(not addon.Target() and battlegroundChoices(frost, nil) and arenaChoices(frost, 12),
     "Battlegrounds None clears the group and all three BG choices")
 battlegrounds.items["Set 14"]()
@@ -864,13 +881,34 @@ menus[10].items.None()
 check(not addon.Target() and frost.battlegrounds == 14, "advanced None ignores the saved basic BG assignment")
 toggleAdvanced()
 check(arenas.current == "Set 12" and battlegrounds.current == "Set 14", "advanced edits preserve basic selections")
-check(not frost.arena2 and frost.arena3 == 14 and frost.blitz == 11 and not frost.epic,
+check(arenas.display == "Advanced Setup" and battlegrounds.display == "Advanced Setup",
+    "mixed rules change only the displayed labels of assigned groups")
+specs.items.Fire()
+check(arenas.display == "Set 13" and battlegrounds.display == "Set 13",
+    "switching specs removes both Advanced Setup labels for uniform choices")
+specs.items["Frost (active)"]()
+check(arenas.display == "Advanced Setup" and battlegrounds.display == "Advanced Setup",
+    "returning to the edited spec restores both mixed group labels")
+toggleAdvanced()
+check(menus[5].display == "None" and menus[6].display == "Set 14" and menus[9].display == "Set 11"
+    and menus[10].display == "None", "advanced rows display their individual choices")
+menus[6].items["Set 12"]()
+toggleAdvanced()
+check(arenas.display == "Advanced Setup" and arenas.current == "Set 12"
+    and not frost.arena2 and frost.arena3 == 12 and frost.shuffle == 12,
+    "a single None among otherwise identical choices counts as mixed")
+check(not frost.arena2 and frost.arena3 == 12 and frost.blitz == 11 and not frost.epic,
     "returning to basic mode does not reapply the groups")
 checkRule("epic", 14)
+state.kind = "arena"
+checkRule("arena2", 12)
 arenas.items["Set 12"]()
+check(arenas.display == "Set 12" and battlegrounds.display == "Advanced Setup",
+    "reselecting the current arena choice clears the mixed display")
 check(arenaChoices(frost, 12) and frost.blitz == 11 and not frost.epic,
     "reselecting the same Arenas choice overwrites only arena customizations")
 battlegrounds.items["Set 14"]()
+check(battlegrounds.display == "Set 14", "reselecting the current BG choice clears the mixed display")
 check(battlegroundChoices(frost, 14) and arenaChoices(frost, 12),
     "reselecting the same Battlegrounds choice overwrites BG customizations")
 check(frost.dungeon == 12 and frost.raid == 14 and frost.dungeonPrepOnly and arenaChoices(fireRules, 13)

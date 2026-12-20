@@ -20,6 +20,8 @@ The **Specialization** dropdown starts on your active spec. Choose any spec for 
 
 Leave **Advanced options** unchecked under **Swap mode** to use four dropdowns. **Dungeons** applies to all dungeon difficulties, **Raids** applies to every raid, **Arenas** covers 2v2, 3v3 and Solo Shuffle, and **Battlegrounds** covers regular, rated, Blitz and epic battlegrounds.
 
+**Advanced Setup** appears when a group's individual assignments differ, including a mix of loadouts and **None**. Open the dropdown to see the checked choice that basic mode uses. Switching to advanced mode shows the individual assignments.
+
 Choosing **Arenas** in basic mode also sets 2v2, 3v3 and Solo Shuffle to that loadout. Choosing **Battlegrounds** also sets regular and rated battlegrounds, RBG Blitz and Epic Battlegrounds. Selecting **None** clears the entire group for the specialization you are editing.
 
 Check **Advanced options** to customize individual PvP assignments or enable **Mythic+ Only**. Individual edits leave the basic group choice intact. Switching modes alone keeps your settings. Selecting the group loadout again overwrites those individual edits. Both modes share dungeon and raid loadouts.

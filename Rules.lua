@@ -107,6 +107,22 @@ function addon.Assignment(spec, key)
     return rules and rules[key]
 end
 
+function addon.HasMixedAssignments(spec, key)
+    local rules = addon.db.rules[spec]
+    if not rules or addon.db.advanced then return false end
+
+    local first
+    for member, group in pairs(groups) do
+        if group == key then
+            -- None is a choice too, including when it's the first one checked.
+            local id = rules[member] or 0
+            if first ~= nil and id ~= first then return true end
+            first = id
+        end
+    end
+    return false
+end
+
 function addon.SetAssignment(spec, key, id)
     local rules = addon.db.rules[spec] or {}
     addon.db.rules[spec] = rules
