@@ -23,7 +23,7 @@ local function dismiss()
 end
 
 local function isBG(key)
-    return key == "bg" or key == "epic"
+    return key == "bg" or key == "blitz" or key == "epic"
 end
 
 local function locked(target)
@@ -45,7 +45,7 @@ local function locked(target)
             return "Battleground preparation has ended."
         end
     end
-    if (isBG(key) or key == "arena2" or key == "arena3") and C_PvP.HasMatchStarted() then
+    if (isBG(key) or key == "arena2" or key == "arena3" or key == "shuffle") and C_PvP.HasMatchStarted() then
         return "PvP match has started."
     end
 end
@@ -71,11 +71,7 @@ function addon.Status()
     for _, env in ipairs(addon.environments) do
         if env.key == key then label = env.label end
     end
-    if key == "bg" then
-        if C_PvP.IsRatedSoloRBG() or C_PvP.IsSoloRBG() then label = "Blitz"
-        elseif C_PvP.IsRatedBattleground() then label = "Rated battleground"
-        else label = "Battleground" end
-    end
+    if key == "bg" and C_PvP.IsRatedBattleground() then label = "Rated battleground" end
     local target, reason = addon.Target()
     message(table.concat({ spec or "No spec", label, addon.db.mode, target and target.name or "None" }, " / "))
     if not target then

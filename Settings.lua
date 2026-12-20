@@ -86,8 +86,7 @@ local function addPreparationCheckbox(y)
     prepOnly = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
     prepOnly:SetSize(24, 24)
     prepOnly:SetPoint("TOPLEFT", 24, -y)
-    text("GameFontHighlight", 52, y + 5, "Only when a Mythic+ keystone is slotted")
-    text("GameFontHighlightSmall", 52, y + 25, "WoW may still require a cast. Other players' keys may not be detected.")
+    text("GameFontHighlight", 52, y + 5, "Mythic+ Only")
     prepOnly:SetScript("OnClick", function(self)
         if not editedSpec then return end
         local rules = addon.db.rules
@@ -149,15 +148,12 @@ function addon.SetupSettings()
         addRuleMenu(environment, y)
         if environment.key == "dungeon" then
             addPreparationCheckbox(y + 30)
-            y = y + 48
+            y = y + 28
         end
         y = y + 40
     end
-    local footerY = y + 16
-    text("GameFontHighlightSmall", 24, footerY,
+    text("GameFontHighlightSmall", 24, y + 16,
         "Close settings to apply. Use /ats status to inspect the current rule or /ats check to retry.")
-    text("GameFontHighlightSmall", 24, footerY + 26,
-        "Swaps require being out of combat, before a Mythic+ key starts or during PvP preparation.")
 
     panel:SetScript("OnShow", function()
         addon.SetEditing(true)

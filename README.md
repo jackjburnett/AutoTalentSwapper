@@ -18,20 +18,24 @@ The **Specialization** dropdown starts on your active spec. Choose any spec for 
 
 | Environment | Applies to |
 | --- | --- |
-| 2v2 Arenas | Active arena matches reporting two players per side |
-| 3v3 Arenas & Solo Shuffle | Active three-player brackets and Solo Shuffle |
-| Dungeons & Mythic+ | Five-player instances, including the preparation period before a key starts |
+| Dungeons | Five-player instances, including the preparation period before a key starts |
 | Raids | Raid instances at all difficulties |
-| Battlegrounds, Blitz & RBGs | Regular battlegrounds, rated battlegrounds and Battleground Blitz |
+| 2v2 Arenas | Arena matches with two players per side |
+| 3v3 Arenas | Arena matches with three players per side, excluding Solo Shuffle |
+| Solo Shuffle | Solo Shuffle matches |
+| Battlegrounds | Regular and group-rated battlegrounds |
+| RBG Blitz | Battleground Blitz |
 | Epic Battlegrounds | Alterac Valley, Isle of Conquest, Ashran, Wintergrasp, Slayer's Rise and other large battlegrounds reporting capacity of at least 40 |
 
 Close the panel to check your current environment. The addon also checks on login, loading screens, specialization changes and relevant game events. Declining a suggestion skips that visit. Use `/ats check` to try the current rule again. A successful switch prints a local chat message.
 
 Leaving an instance keeps your current talents. The addon ignores any Open World assignments saved by older versions.
 
-Under **Dungeons & Mythic+**, enable **Only when a Mythic+ keystone is slotted** to wait until WoW reports a key in the Font of Power. This option is off by default and saved per specialization. It uses your usual Suggest or Automatic mode. Another player's key may not be visible to your client. WoW can still require a cast, so wait for the swap to finish before starting the run.
+Under **Dungeons**, enable **Mythic+ Only** to wait until WoW reports a key in the Font of Power. This option is off by default and saved per specialization. It uses your usual Suggest or Automatic mode. Another player's key may not be visible to your client. WoW can still require a cast, so wait for the swap to finish before starting the run.
 
-For Blitz and rated battlegrounds, assign a loadout under **Battlegrounds, Blitz & RBGs**. The addon retries for up to 10 seconds if talent data is still loading. Type `/ats status` during preparation to see the detected activity, specialization, mode, assigned loadout and any restrictions. This command never changes talents.
+**Solo Shuffle** starts at **None** and is independent of the **3v3 Arenas** assignment.
+
+**RBG Blitz** starts at **None** even if you already have a **Battlegrounds** assignment. The addon retries for up to 10 seconds if battleground talent data is still loading. Type `/ats status` during preparation to see the detected activity, specialization, mode, assigned loadout and any restrictions. This command never changes talents.
 
 ## Game limits
 

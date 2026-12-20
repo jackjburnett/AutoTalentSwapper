@@ -26,6 +26,7 @@ C_PvP = {
     IsRatedSoloRBG = function() return state.blitz end,
     IsSoloRBG = function() return state.soloRBG end,
     IsSoloShuffle = function() return state.shuffle end,
+    IsRatedSoloShuffle = function() return state.ratedShuffle end,
     GetActiveMatchState = function() return state.matchState or (state.started and 3 or 2) end,
     HasMatchStarted = function() return state.started end,
 }
@@ -199,22 +200,37 @@ for file in io.lines("AutoTalentSwapper.toc") do
         assert(loadfile(file))("AutoTalentSwapper", addon)
     end
 end
+AutoTalentSwapperDB = { mode = "suggest", rules = {
+    [62] = { arena3 = 17, shuffle = 18, bg = 17, blitz = 18 },
+    [64] = { arena3 = 12, bg = 12 },
+} }
 fire("ADDON_LOADED", "AutoTalentSwapper")
 check(metadata.Author == "Karvel", "TOC author")
 check(labels[2].text == "by Karvel", "show only the short author byline")
+check(not addon.Assignment(64, "shuffle"), "existing 3v3 choice does not set Solo Shuffle")
+check(addon.Assignment(62, "shuffle") == 18, "preserve an explicit Solo Shuffle choice")
+check(not addon.Assignment(64, "blitz"), "existing Battlegrounds choice does not set RBG Blitz")
+check(addon.Assignment(62, "blitz") == 18, "preserve an explicit RBG Blitz choice")
 enter("party")
 check(not popup and state.calls == 0, "None by default")
 shortcut:OnClick()
-check(panel.shown and #menus == 8 and menus[1].current == "Suggest", "settings shortcut and defaults")
-local specs, dungeon = menus[2], menus[5]
+check(panel.shown and #menus == 10 and menus[1].current == "Suggest", "settings shortcut and defaults")
+local specs, dungeon = menus[2], menus[3]
+local keys = { "dungeon", "raid", "arena2", "arena3", "shuffle", "bg", "blitz", "epic" }
+local names = { "Dungeons", "Raids", "2v2 Arenas", "3v3 Arenas", "Solo Shuffle", "Battlegrounds", "RBG Blitz", "Epic Battlegrounds" }
+for i, env in ipairs(addon.environments) do
+    check(env.key == keys[i] and env.label == names[i], "environment label and order " .. i)
+end
 check(specs.current == "Frost (active)" and specs.items.Fire, "defaults to active specialization")
 check(prepOnly and not prepOnly:GetChecked(), "dungeon preparation restriction is opt-in")
-for i = 3, 8 do
-    check(menus[i].current == "None", "unassigned dropdown " .. i)
+check(menus[6].current == "Set 12" and menus[7].current == "None", "3v3 stays assigned while Shuffle starts at None")
+check(menus[8].current == "Set 12" and menus[9].current == "None", "Battlegrounds stays assigned while Blitz starts at None")
+for i = 3, 10 do
+    if i ~= 6 and i ~= 8 then check(menus[i].current == "None", "unassigned dropdown " .. i) end
     menus[i].items["Set 12"]()
 end
 specs.items.Fire()
-for i = 3, 8 do
+for i = 3, 10 do
     local menu = menus[i]
     check(menu.current == "None" and menu.items["Set 13"] and not menu.items["Set 12"],
         "only inactive specialization loadouts in dropdown " .. i)
@@ -275,7 +291,10 @@ check(addon.Environment() == "arena2", "2v2")
 state.size = 3
 check(addon.Environment() == "arena3", "3v3")
 state.shuffle, state.size = true, 0
-check(addon.Environment() == "arena3", "shuffle")
+check(addon.Environment() == "shuffle", "Solo Shuffle without a reported bracket")
+state.shuffle, state.ratedShuffle, state.size = false, true, 3
+check(addon.Environment() == "shuffle", "rated Solo Shuffle takes priority over a 3v3 bracket")
+state.ratedShuffle = false
 state.kind, state.map = "pvp", 489
 check(addon.Environment() == "bg", "normal BG")
 for _, id in ipairs({ 30, 628, 1191, 2118, 2799 }) do
@@ -291,7 +310,7 @@ check(not addon.Environment(), "unsupported instance")
 
 SlashCmdList.AUTOTALENTSWAPPER("")
 menus[1].items.Automatic()
-menus[8].items.None()
+menus[10].items.None()
 state.selected, state.applied = 11, 11
 enter("raid")
 check(state.calls == 1, "defer swaps while editing settings")
@@ -483,9 +502,14 @@ check(addon.Environment() == nil and not popup and state.calls == 0, "queues alo
 
 state.kind, state.size, state.queuedOnly = "arena", 2, false
 state.map, state.matchState = 489, match.StartUp
-for _, flag in ipairs({ "rated", "blitz", "soloRBG", "battleground" }) do
+for _, flag in ipairs({ "rated", "battleground" }) do
     state[flag] = true
     check(addon.Environment() == "bg", "Blizzard BG flag overrides arena instance type: " .. flag)
+    state[flag] = false
+end
+for _, flag in ipairs({ "blitz", "soloRBG" }) do
+    state[flag] = true
+    check(addon.Environment() == "blitz", "Blitz overrides arena instance type for " .. flag)
     state[flag] = false
 end
 
@@ -500,7 +524,30 @@ fire("PLAYER_JOINED_PVP_MATCH")
 tick()
 check(not popup and state.calls == 0, "late PvP join event respects declined suggestion")
 
+state.ids, state.rated, state.blitz = { 11, 12, 14 }, true, true
+enter("pvp")
+check(addon.Environment() == "blitz" and not addon.Target() and not popup, "unassigned Blitz ignores rated BG rule")
+shortcut:OnClick()
+menus[9].items["Set 14"]()
+panel:Hide()
+tick()
+check(popup and popup.data.key == "blitz" and popup.name == "Set 14", "Blitz suggests its own assignment")
+state.matchState = match.Engaged
+fire("PVP_MATCH_STATE_CHANGED")
+tick()
+check(not popup and state.calls == 0, "active Blitz match closes the suggestion")
+state.blitz, state.soloRBG = false, true
 addon.db.mode = "auto"
+enter("pvp")
+check(addon.Environment() == "blitz" and state.calls == 0, "solo flag wins over rated BG and blocks active Blitz swaps")
+shortcut:OnClick()
+menus[9].items.None()
+panel:Hide()
+state.matchState = match.StartUp
+enter("pvp")
+check(not addon.Target() and state.calls == 0 and addon.Assignment(64, "bg") == 12,
+    "clearing Blitz leaves Battlegrounds intact and never falls back to it")
+state.rated, state.soloRBG = false, false
 count = #messages
 SlashCmdList.AUTOTALENTSWAPPER("status")
 tick()
@@ -518,6 +565,7 @@ fire("TRAIT_CONFIG_UPDATED", 100)
 tick()
 check(state.selected == 12 and state.calls == 1, "BG swap completes once")
 
+addon.db.rules[64].blitz = 14
 state.matchState, state.blitz = match.Inactive, true
 state.applied, state.selected = 11, 11
 enter("pvp")
@@ -527,17 +575,18 @@ tick()
 check(state.calls == 1, "CanEditTalents still gates Blitz during preparation")
 state.blocked = false
 tick()
-check(state.calls == 2 and state.request == 12, "Blitz retry during preparation")
-state.applied = 12
+check(state.calls == 2 and state.request == 14, "Blitz retries its own loadout during preparation")
+state.applied = 14
 fire("TRAIT_CONFIG_UPDATED", 100)
 fire("PLAYER_JOINED_PVP_MATCH")
 tick()
 check(state.calls == 2, "late match event cannot repeat a completed swap")
 state.blitz, state.rated = false, true
+state.applied, state.selected = 12, 12
 enter("pvp")
 state.applied, state.selected = 11, 11
 tick()
-check(state.calls == 3, "detect a different active build restored during rated BG entry")
+check(state.calls == 3 and state.request == 12, "detect a different active build restored during rated BG entry")
 state.applied = 12
 fire("TRAIT_CONFIG_UPDATED", 100)
 tick()
@@ -651,4 +700,34 @@ togglePrepOnly()
 check(not addon.db.rules[64].dungeonPrepOnly and addon.db.rules[63].dungeonPrepOnly and addon.db.mode == "auto",
     "disabling preparation leaves other specs and Automatic unchanged")
 panel:Hide()
+
+-- A 3v3 bracket is also reported for Solo Shuffle. Each has a separate rule.
+fire("PLAYER_LEAVING_WORLD")
+state = { spec = 64, ids = { 11, 12, 14 }, applied = 11, selected = 11, calls = 0,
+    result = result.LoadInProgress, size = 3, shuffle = true }
+shortcut:OnClick()
+menus[1].items.Suggest()
+menus[6].items["Set 12"]()
+menus[7].items["Set 14"]()
+panel:Hide()
+enter("arena")
+check(popup and popup.name == "Set 14" and popup.data.key == "shuffle", "Solo Shuffle uses its own loadout")
+state.started = true
+fire("PVP_MATCH_STATE_CHANGED")
+tick()
+check(not popup and state.calls == 0, "round start closes the Shuffle suggestion")
+shortcut:OnClick()
+menus[1].items.Automatic()
+panel:Hide()
+enter("arena")
+check(state.calls == 0, "no automatic Solo Shuffle swap during a round")
+shortcut:OnClick()
+menus[7].items.None()
+panel:Hide()
+state.started = false
+enter("arena")
+check(not addon.Target() and not popup and state.calls == 0, "Shuffle None never falls back to 3v3")
+state.shuffle = false
+enter("arena")
+check(state.calls == 1 and state.request == 12, "clearing Shuffle leaves the regular 3v3 rule intact")
 log(checks .. " checks passed")

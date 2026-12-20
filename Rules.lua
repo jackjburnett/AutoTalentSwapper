@@ -1,11 +1,13 @@
 local _, addon = ...
 
 addon.environments = {
-    { key = "arena2", label = "2v2 Arenas" },
-    { key = "arena3", label = "3v3 Arenas & Solo Shuffle" },
-    { key = "dungeon", label = "Dungeons & Mythic+" },
+    { key = "dungeon", label = "Dungeons" },
     { key = "raid", label = "Raids" },
-    { key = "bg", label = "Battlegrounds, Blitz & RBGs" },
+    { key = "arena2", label = "2v2 Arenas" },
+    { key = "arena3", label = "3v3 Arenas" },
+    { key = "shuffle", label = "Solo Shuffle" },
+    { key = "bg", label = "Battlegrounds" },
+    { key = "blitz", label = "RBG Blitz" },
     { key = "epic", label = "Epic Battlegrounds" },
 }
 
@@ -24,9 +26,9 @@ function addon.Environment()
     if kind == "none" then return end
     local battleground = C_PvP.IsBattleground()
     if battleground or kind == "pvp" or kind == "arena" then
-        if C_PvP.IsRatedSoloRBG() or C_PvP.IsSoloRBG() or C_PvP.IsRatedBattleground() then
-            return "bg"
-        end
+        -- Blitz can also be flagged as a rated battleground.
+        if C_PvP.IsRatedSoloRBG() or C_PvP.IsSoloRBG() then return "blitz" end
+        if C_PvP.IsRatedBattleground() then return "bg" end
         if battleground or kind == "pvp" then
             if epicMaps[mapID] or (capacity or 0) >= 40 then return "epic" end
             if mapID and mapID > 0 then return "bg" end
@@ -34,7 +36,7 @@ function addon.Environment()
         end
     end
     if kind == "arena" then
-        if C_PvP.IsSoloShuffle() then return "arena3" end
+        if C_PvP.IsSoloShuffle() or C_PvP.IsRatedSoloShuffle() then return "shuffle" end
         for i = 1, GetMaxBattlefieldID() do
             local status, _, size = GetBattlefieldStatus(i)
             if status == "active" then
