@@ -49,8 +49,4 @@ API references include [Blizzard's loadout code](https://github.com/Gethe/wow-ui
 
 ## CurseForge releases
 
-The repository root is the addon directory. `.pkgmeta` names the packaged folder `AutoTalentSwapper` and excludes the images, tests and README. Keep release ZIPs out of Git.
-
-For [CurseForge automatic packaging](https://support.curseforge.com/support/solutions/articles/9000197281-automatic-packaging), connect the hosted repository to the project, configure its webhook and select tagged commits only. Keep the webhook token out of the repository.
-
-After testing and pushing the release commit, push a version tag such as `1.0.3`. CurseForge uses the tag for `@project-version@` in the TOC. Use an `alpha` or `beta` suffix for prereleases. Check that the packaged archive contains `AutoTalentSwapper/AutoTalentSwapper.toc` and all three Lua files alongside it.
+The repository root is the addon directory. `.pkgmeta` names the packaged folder `AutoTalentSwapper` and excludes the images, tests and README.
