@@ -1,5 +1,5 @@
 -- Run with Lua 5.1 from the repository root. The addon itself needs no libraries.
-local addon, state, events, panel, shortcut, popup, prepOnly
+local addon, state, events, panel, shortcut, popup, advanced, prepOnly
 local menus, timers, messages, labels = {}, {}, {}, {}
 local log = print
 local checks = 0
@@ -128,6 +128,8 @@ end
 
 local widget = {
     RegisterEvent = noop, UnregisterEvent = noop, SetPoint = noop, SetSize = noop,
+    ClearAllPoints = noop,
+    SetShown = function(self, shown) self.shown = shown end,
     SetJustifyH = noop, SetDefaultText = noop, SetScrollMode = noop,
     SetEnabled = function(self, enabled) self.enabled = enabled end,
     SetChecked = function(self, checked) self.checked = checked end,
@@ -150,10 +152,12 @@ local widget = {
     end,
 }
 function CreateFrame(kind)
-    local frame = setmetatable({}, { __index = widget })
+    local frame = setmetatable({ shown = true }, { __index = widget })
     if not events then events = frame end
     if kind == "DropdownButton" then menus[#menus + 1] = frame end
-    if kind == "CheckButton" then prepOnly = frame end
+    if kind == "CheckButton" then
+        if not advanced then advanced = frame else prepOnly = frame end
+    end
     if kind == "Button" then shortcut = frame end
     return frame
 end
@@ -182,6 +186,11 @@ local function togglePrepOnly()
     prepOnly:SetChecked(not prepOnly:GetChecked())
     prepOnly:OnClick()
 end
+local function toggleAdvanced()
+    assert(advanced.enabled ~= false)
+    advanced:SetChecked(not advanced:GetChecked())
+    advanced:OnClick()
+end
 
 addon = {}
 local metadata = {}
@@ -205,6 +214,23 @@ AutoTalentSwapperDB = { mode = "suggest", rules = {
     [64] = { arena3 = 12, bg = 12 },
 } }
 fire("ADDON_LOADED", "AutoTalentSwapper")
+local fresh = { rules = {} }
+addon.InitializeRules(fresh)
+check(fresh.advanced == false, "new characters start in basic mode")
+local grouped = { rules = { [64] = { dungeon = 12, raid = 11, arenas = 12, battlegrounds = 11 } } }
+addon.InitializeRules(grouped)
+check(grouped.advanced == false, "shared and grouped assignments do not activate advanced mode")
+for _, key in ipairs({ "arena2", "arena3", "shuffle", "bg", "blitz", "epic", "dungeonPrepOnly" }) do
+    local legacy = { rules = { [63] = { [key] = key == "dungeonPrepOnly" and true or 13 } } }
+    addon.InitializeRules(legacy)
+    check(legacy.advanced == true, "preserve existing advanced rule on an inactive spec: " .. key)
+    legacy.advanced = false
+    addon.InitializeRules(legacy)
+    check(legacy.advanced == false, "preserve an explicit basic selection despite " .. key)
+end
+fresh.advanced = true
+addon.InitializeRules(fresh)
+check(fresh.advanced == true, "preserve advanced mode even without assignments")
 check(metadata.Author == "Karvel", "TOC author")
 check(labels[2].text == "by Karvel", "show only the short author byline")
 check(not addon.Assignment(64, "shuffle"), "existing 3v3 choice does not set Solo Shuffle")
@@ -215,6 +241,7 @@ enter("party")
 check(not popup and state.calls == 0, "None by default")
 shortcut:OnClick()
 check(panel.shown and #menus == 10 and menus[1].current == "Suggest", "settings shortcut and defaults")
+check(addon.db.advanced and advanced:GetChecked() and prepOnly.shown, "existing PvP assignments open advanced settings")
 local specs, dungeon = menus[2], menus[3]
 local keys = { "dungeon", "raid", "arena2", "arena3", "shuffle", "bg", "blitz", "epic" }
 local names = { "Dungeons", "Raids", "2v2 Arenas", "3v3 Arenas", "Solo Shuffle", "Battlegrounds", "RBG Blitz", "Epic Battlegrounds" }
@@ -730,4 +757,109 @@ check(not addon.Target() and not popup and state.calls == 0, "Shuffle None never
 state.shuffle = false
 enter("arena")
 check(state.calls == 1 and state.request == 12, "clearing Shuffle leaves the regular 3v3 rule intact")
+state.applied = 12
+fire("TRAIT_CONFIG_UPDATED", 100)
+tick()
+
+-- Basic PvP assignments apply to all brackets without replacing detailed settings.
+fire("PLAYER_LEAVING_WORLD")
+state = { spec = 64, ids = { 11, 12, 14 }, applied = 11, selected = 11, calls = 0,
+    result = result.LoadInProgress, kind = "arena", size = 2 }
+local frost = { dungeon = 12, raid = 14, dungeonPrepOnly = true, arena2 = 11, arena3 = 14,
+    shuffle = 11, bg = 12, blitz = 11, epic = 12 }
+addon.db.rules[64] = frost
+addon.db.mode = "suggest"
+shortcut:OnClick()
+toggleAdvanced()
+check(addon.db.advanced == false and not prepOnly.shown, "basic mode hides Mythic+ Only")
+for i = 3, 10 do
+    check(menus[i].shown == (i <= 6), "basic dropdown visibility " .. i)
+end
+local arenas, battlegrounds = menus[5], menus[6]
+check(menus[3].current == "Set 12" and menus[4].current == "Set 14", "both modes share dungeon and raid choices")
+check(arenas.current == "None" and battlegrounds.current == "None", "grouped PvP assignments start at None")
+check(not addon.Target(), "unassigned basic Arenas ignores the advanced bracket")
+state.kind, state.map = "pvp", 489
+check(not addon.Target(), "unassigned basic Battlegrounds ignores the advanced BG choice")
+arenas.items["Set 12"]()
+battlegrounds.items["Set 14"]()
+specs.items.Fire()
+check(not advanced:GetChecked() and arenas.current == "None" and battlegrounds.current == "None",
+    "basic mode is character-wide but grouped rules are per spec")
+arenas.items["Set 13"]()
+battlegrounds.items["Set 13"]()
+local fireRules = addon.db.rules[63]
+check(fireRules.arenas == 13 and fireRules.battlegrounds == 13 and frost.arenas == 12 and frost.battlegrounds == 14,
+    "editing Fire grouped rules leaves Frost rules intact")
+specs.items["Frost (active)"]()
+check(arenas.current == "Set 12" and battlegrounds.current == "Set 14", "restore the selected spec's basic choices")
+local function checkRule(key, id)
+    local resolved = addon.Target()
+    check(resolved and resolved.key == key and resolved.id == id, "resolve " .. key .. " to Set " .. id)
+end
+checkRule("bg", 14)
+state.blitz = true
+checkRule("blitz", 14)
+state.blitz, state.map = false, 30
+checkRule("epic", 14)
+state.kind = "arena"
+checkRule("arena2", 12)
+state.size = 3
+checkRule("arena3", 12)
+state.shuffle = true
+checkRule("shuffle", 12)
+arenas.items.None()
+check(not addon.Target() and frost.shuffle == 11, "clearing basic Arenas cannot fall back to Shuffle")
+arenas.items["Set 12"]()
+state.kind, state.shuffle = "pvp", false
+battlegrounds.items.None()
+check(not addon.Target() and frost.epic == 12, "clearing basic Battlegrounds cannot fall back to Epic")
+battlegrounds.items["Set 14"]()
+panel:Hide()
+enter("party")
+check(popup and popup.data.key == "dungeon" and not popup.data.prepOnly and frost.dungeonPrepOnly,
+    "basic mode ignores stored Mythic+ Only without erasing it")
+answer(false)
+state.key = true
+enter("party")
+check(not popup and state.calls == 0, "basic mode still respects an active keystone")
+state.key = false
+shortcut:OnClick()
+check(not advanced:GetChecked() and arenas.current == "Set 12" and battlegrounds.current == "Set 14",
+    "reopening settings retains basic mode and assignments")
+toggleAdvanced()
+check(addon.db.advanced and prepOnly.shown and prepOnly:GetChecked() and addon.Target().prepOnly,
+    "advanced mode restores Mythic+ Only")
+for i, id in ipairs({ 11, 14, 11, 12, 11, 12 }) do
+    local menu = menus[i + 4]
+    check(menu.shown and menu.current == "Set " .. id, "restore advanced assignment for " .. keys[i + 2])
+end
+state.kind = "arena"
+checkRule("arena3", 14)
+menus[5].items.None()
+state.size = 2
+check(not addon.Target() and frost.arenas == 12, "advanced None ignores the saved basic arena assignment")
+state.kind = "pvp"
+menus[10].items.None()
+check(not addon.Target() and frost.battlegrounds == 14, "advanced None ignores the saved basic BG assignment")
+toggleAdvanced()
+menus[1].items.Automatic()
+panel:Hide()
+state.matchState, state.blitz = match.Engaged, true
+enter("pvp")
+check(state.calls == 0, "basic grouped BG still blocks active Blitz")
+state.matchState = match.StartUp
+enter("pvp")
+check(state.calls == 1 and state.request == 14, "basic grouped BG auto applies during Blitz preparation")
+state.applied = 14
+fire("TRAIT_CONFIG_UPDATED", 100)
+tick()
+shortcut:OnClick()
+menus[1].items.Suggest()
+panel:Hide()
+state.blitz, state.shuffle = false, true
+enter("arena")
+check(popup and popup.name == "Set 12", "basic Arenas suggests the grouped choice for Solo Shuffle")
+answer(true)
+check(state.calls == 2 and state.request == 12, "accepted basic suggestion loads the assigned set")
 log(checks .. " checks passed")

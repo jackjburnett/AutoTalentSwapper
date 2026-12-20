@@ -333,6 +333,7 @@ events:SetScript("OnEvent", function(self, event, arg)
         self:UnregisterEvent(event)
         AutoTalentSwapperDB = AutoTalentSwapperDB or { mode = "suggest", rules = {} }
         addon.db = AutoTalentSwapperDB
+        addon.InitializeRules(addon.db)
         addon.SetupSettings()
         for _, name in ipairs(worldEvents) do self:RegisterEvent(name) end
     elseif event == "TRAIT_CONFIG_UPDATED" then

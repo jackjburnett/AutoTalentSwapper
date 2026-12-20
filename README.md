@@ -16,7 +16,15 @@ Choose **Suggest** (default) for a Yes/No prompt or **Automatic** to request the
 
 The **Specialization** dropdown starts on your active spec. Choose any spec for your class to edit its assignments without switching specs in game. Each dropdown lists that spec's saved talent loadouts. Choose **None** (default) to leave your talents alone in that environment. Only your active spec's rules can trigger a swap.
 
-| Environment | Applies to |
+## Advanced options
+
+Leave **Advanced options** unchecked under **Swap mode** to use four dropdowns. **Dungeons** applies to all dungeon difficulties, **Raids** applies to every raid, **Arenas** covers 2v2, 3v3 and Solo Shuffle, and **Battlegrounds** covers regular, rated, Blitz and epic battlegrounds.
+
+Check **Advanced options** for the individual PvP assignments below and the **Mythic+ Only** checkbox. Both views use the same dungeon and raid loadouts. Each view saves its own PvP choices per specialization. Unassigned dropdowns start at **None**.
+
+New characters start in basic mode. Characters upgrading with individual PvP assignments or **Mythic+ Only** enabled start in advanced mode to preserve their settings. This preference applies to all specializations on the character.
+
+| Advanced environment | Applies to |
 | --- | --- |
 | Dungeons | Five-player instances, including the preparation period before a key starts |
 | Raids | Raid instances at all difficulties |
@@ -31,7 +39,7 @@ Close the panel to check your current environment. The addon also checks on logi
 
 Leaving an instance keeps your current talents. The addon ignores any Open World assignments saved by older versions.
 
-Under **Dungeons**, enable **Mythic+ Only** to wait until WoW reports a key in the Font of Power. This option is off by default and saved per specialization. It uses your usual Suggest or Automatic mode. Another player's key may not be visible to your client. WoW can still require a cast, so wait for the swap to finish before starting the run.
+In advanced mode, enable **Mythic+ Only** under **Dungeons** to wait until WoW reports a key in the Font of Power. This option is off by default and saved per specialization. Basic mode hides and ignores it. Another player's key may not be visible to your client. WoW can still require a cast, so wait for the swap to finish before starting the run.
 
 **Solo Shuffle** starts at **None** and is independent of the **3v3 Arenas** assignment.
 

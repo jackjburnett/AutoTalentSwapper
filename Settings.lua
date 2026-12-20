@@ -1,28 +1,35 @@
 local addonName, addon = ...
-local panel, specMenu, mode, hint, prepOnly
+local panel, specMenu, mode, hint, advanced, prepOnly, prepLabel, footer
 -- Only the settings panel uses this choice. Swap rules always use addon.Spec().
 local editedSpec
 local dropdowns = {}
 
-local function text(font, x, y, value)
-    local label = panel:CreateFontString(nil, "ARTWORK", font)
+local function placeText(label, x, y)
+    label:ClearAllPoints()
     label:SetPoint("TOPLEFT", x, -y)
     label:SetPoint("TOPRIGHT", -24, -y)
+end
+
+local function text(font, x, y, value)
+    local label = panel:CreateFontString(nil, "ARTWORK", font)
+    placeText(label, x, y)
     label:SetJustifyH("LEFT")
     label:SetText(value)
     return label
 end
 
-local function dropdown(label, y, heading)
-    if heading then
-        text("GameFontNormalLarge", 16, y + 4, label)
-    else
-        text("GameFontHighlight", 24, y + 7, label)
-    end
-    local button = CreateFrame("DropdownButton", nil, panel, "WowStyle1DropdownTemplate")
+local function placeDropdown(button, y)
+    button:ClearAllPoints()
     button:SetPoint("TOPLEFT", panel, "TOP", -36, -y)
     button:SetPoint("TOPRIGHT", -24, -y)
-    return button
+end
+
+local function dropdown(label, y, heading)
+    local caption = heading and text("GameFontNormalLarge", 16, y + 4, label)
+        or text("GameFontHighlight", 24, y + 7, label)
+    local button = CreateFrame("DropdownButton", nil, panel, "WowStyle1DropdownTemplate")
+    placeDropdown(button, y)
+    return button, caption
 end
 
 local function updateHint()
@@ -42,19 +49,21 @@ local function modeSelected(value)
     return addon.db.mode == value
 end
 
-local function addRuleMenu(environment, y)
-    local button = dropdown(environment.label, y)
-    dropdowns[#dropdowns + 1] = button
+local function addRuleMenu()
+    local button, label = dropdown("", 0)
+    local row = { button = button, label = label }
+    dropdowns[#dropdowns + 1] = row
     button:SetDefaultText("None")
     button:SetupMenu(function(_, root)
         local spec = editedSpec
-        local key = environment.key
+        local key = row.key
+        if not key then return end
         local current = spec and addon.Assignment(spec, key)
         local function isSelected(id)
             return (spec and addon.Assignment(spec, key) or 0) == id
         end
         local function choose(id)
-            if not spec or spec ~= editedSpec then return end
+            if not spec or spec ~= editedSpec or key ~= row.key then return end
             local rules = addon.db.rules
             rules[spec] = rules[spec] or {}
             rules[spec][key] = id ~= 0 and id or nil
@@ -73,22 +82,46 @@ local function addRuleMenu(environment, y)
     end)
 end
 
+local firstRowY = 220
+
 local function refreshRules()
+    local expanded = addon.db.advanced
+    local environments = expanded and addon.environments or addon.basicEnvironments
+    advanced:SetChecked(expanded)
+    prepOnly:SetShown(expanded)
+    prepLabel:SetShown(expanded)
     prepOnly:SetEnabled(editedSpec ~= nil)
-    prepOnly:SetChecked(editedSpec and addon.Assignment(editedSpec, "dungeonPrepOnly") == true or false)
-    for _, button in ipairs(dropdowns) do
-        button:SetEnabled(editedSpec ~= nil)
-        button:GenerateMenu()
+    prepOnly:SetChecked(expanded and editedSpec and addon.Assignment(editedSpec, "dungeonPrepOnly") or false)
+    local y = firstRowY
+    for i, row in ipairs(dropdowns) do
+        local environment = environments[i]
+        row.key = environment and environment.key
+        row.button:SetShown(environment ~= nil)
+        row.label:SetShown(environment ~= nil)
+        if environment then
+            placeText(row.label, 24, y + 7)
+            placeDropdown(row.button, y)
+            row.label:SetText(environment.label)
+            row.button:SetEnabled(editedSpec ~= nil)
+            row.button:GenerateMenu()
+            if expanded and row.key == "dungeon" then y = y + 28 end
+            y = y + 38
+        end
     end
+    placeText(footer, 24, y + 16)
 end
 
-local function addPreparationCheckbox(y)
-    prepOnly = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-    prepOnly:SetSize(24, 24)
-    prepOnly:SetPoint("TOPLEFT", 24, -y)
-    text("GameFontHighlight", 52, y + 5, "Mythic+ Only")
-    prepOnly:SetScript("OnClick", function(self)
-        if not editedSpec then return end
+local function checkbox(label, y, onClick)
+    local button = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+    button:SetSize(24, 24)
+    button:SetPoint("TOPLEFT", 24, -y)
+    button:SetScript("OnClick", onClick)
+    return button, text("GameFontHighlight", 52, y + 5, label)
+end
+
+local function addPreparationCheckbox()
+    prepOnly, prepLabel = checkbox("Mythic+ Only", firstRowY + 30, function(self)
+        if not editedSpec or not addon.db.advanced then return end
         local rules = addon.db.rules
         rules[editedSpec] = rules[editedSpec] or {}
         rules[editedSpec].dungeonPrepOnly = self:GetChecked() or nil
@@ -137,22 +170,19 @@ function addon.SetupSettings()
         root:CreateRadio("Suggest", modeSelected, chooseMode, "suggest")
         root:CreateRadio("Automatic", modeSelected, chooseMode, "auto")
     end)
-    hint = text("GameFontHighlightSmall", 24, 102, "")
-    specMenu = dropdown("Specialization", 140, true)
+    hint = text("GameFontHighlightSmall", 24, 98, "")
+    advanced = checkbox("Advanced options", 119, function(self)
+        addon.db.advanced = self:GetChecked() == true
+        refreshRules()
+    end)
+    specMenu = dropdown("Specialization", 156, true)
     specMenu:SetDefaultText("Choose a specialization")
     specMenu:SetupMenu(buildSpecMenu)
-    text("GameFontHighlightSmall", 24, 176,
+    text("GameFontHighlightSmall", 24, 192,
         "Edit loadouts without changing your active specialization. None leaves your talents alone.")
-    local y = 204
-    for _, environment in ipairs(addon.environments) do
-        addRuleMenu(environment, y)
-        if environment.key == "dungeon" then
-            addPreparationCheckbox(y + 30)
-            y = y + 28
-        end
-        y = y + 40
-    end
-    text("GameFontHighlightSmall", 24, y + 16,
+    addPreparationCheckbox()
+    for _ = 1, #addon.environments do addRuleMenu() end
+    footer = text("GameFontHighlightSmall", 24, 0,
         "Close settings to apply. Use /ats status to inspect the current rule or /ats check to retry.")
 
     panel:SetScript("OnShow", function()

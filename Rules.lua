@@ -11,6 +11,35 @@ addon.environments = {
     { key = "epic", label = "Epic Battlegrounds" },
 }
 
+addon.basicEnvironments = {
+    addon.environments[1], -- Dungeons
+    addon.environments[2], -- Raids
+    { key = "arenas", label = "Arenas" },
+    { key = "battlegrounds", label = "Battlegrounds" },
+}
+
+local groups = {
+    arena2 = "arenas", arena3 = "arenas", shuffle = "arenas",
+    bg = "battlegrounds", blitz = "battlegrounds", epic = "battlegrounds",
+}
+
+function addon.InitializeRules(db)
+    if db.advanced ~= nil then return end
+    -- Preserve the behaviour of existing individual PvP or Mythic+ rules.
+    db.advanced = false
+    for _, rules in pairs(db.rules) do
+        if rules.dungeonPrepOnly then db.advanced = true; return end
+        for key in pairs(groups) do
+            if rules[key] then db.advanced = true; return end
+        end
+    end
+end
+
+function addon.RuleKey(key)
+    if addon.db.advanced then return key end
+    return groups[key] or key
+end
+
 -- GetInstanceInfo returns map instance IDs, distinct from UI map IDs.
 local epicMaps = {
     [30] = true,   -- Alterac Valley
@@ -81,7 +110,8 @@ end
 function addon.Target()
     local spec, key = addon.Spec(), addon.Environment()
     if not spec or not key then return nil, "No specialization or supported environment detected." end
-    local id = addon.Assignment(spec, key)
+    -- Keep the real activity for match restrictions, even with a shared loadout.
+    local id = addon.Assignment(spec, addon.RuleKey(key))
     if not id then return end
 
     -- Validate the saved ID against this spec. A deleted loadout must never
@@ -90,7 +120,7 @@ function addon.Target()
         if option.id == id then
             return {
                 spec = spec, key = key, id = id, name = option.name, mode = addon.db.mode,
-                prepOnly = key == "dungeon" and addon.db.rules[spec].dungeonPrepOnly == true,
+                prepOnly = addon.db.advanced and key == "dungeon" and addon.db.rules[spec].dungeonPrepOnly == true,
             }
         end
     end
