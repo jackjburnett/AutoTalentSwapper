@@ -1,0 +1,430 @@
+-- Run with Lua 5.1 from the repository root. The addon itself needs no libraries.
+local addon, state, events, panel, shortcut, popup
+local menus, timers, messages = {}, {}, {}
+local log = print
+local checks = 0
+local function check(condition, description)
+    assert(condition, description)
+    checks = checks + 1
+end
+
+function print(line) messages[#messages + 1] = line end
+function GetInstanceInfo()
+    return "Zone", state.kind, 0, "", state.capacity, nil, nil, state.map
+end
+function GetMaxBattlefieldID() return 2 end
+function GetBattlefieldStatus(i)
+    if i == 1 then return "queued", "Arena", 3 end
+    return "active", "Arena", state.size
+end
+function InCombatLockdown() return state.combat end
+function UnitIsDeadOrGhost() return state.dead end
+C_PvP = {
+    IsRatedBattleground = function() return state.rated end,
+    IsRatedSoloRBG = function() return state.blitz end,
+    IsSoloShuffle = function() return state.shuffle end,
+    HasMatchStarted = function() return state.started end,
+}
+C_ChallengeMode = { IsChallengeModeActive = function() return state.key end }
+function UnitClass(unit)
+    assert(unit == "player")
+    return "Mage", "MAGE", 8
+end
+local mageSpecs = { "Arcane", "Fire", "Frost" }
+C_SpecializationInfo = {
+    GetNumSpecializationsForClassID = function(classID)
+        assert(classID == 8)
+        return #mageSpecs
+    end,
+    GetSpecialization = function() return state.spec - 61 end,
+    GetSpecializationInfo = function(index)
+        return index + 61, assert(mageSpecs[index])
+    end,
+}
+local result = { Error = 0, NoChangesNecessary = 1, LoadInProgress = 2, Ready = 3 }
+Enum = { LoadConfigResult = result }
+C_ClassTalents = {
+    GetActiveConfigID = function() return state.active or 100 end,
+    GetConfigIDsBySpecID = function(spec)
+        if spec == 64 then return state.ids end
+        if spec == 63 then return { 13 } end
+        return {}
+    end,
+    GetLastSelectedSavedConfigID = function() return state.selected end,
+    GetStarterBuildActive = function() return state.starter end,
+    SetStarterBuildActive = function(value) state.starter = value end,
+    CanEditTalents = function() return not state.blocked, "Blocked" end,
+    LoadConfig = function(id, autoApply)
+        assert(autoApply)
+        state.calls = state.calls + 1
+        state.request = id
+        if state.result == result.Error or state.stageOnLoad then state.staged = true end
+        return state.result, "Load failed"
+    end,
+    UpdateLastSelectedSavedConfigID = function(spec, id)
+        assert(spec == state.spec)
+        state.selected = id
+    end,
+}
+C_Traits = {
+    GetConfigInfo = function(id) return { name = "Set " .. id } end,
+    ConfigHasStagedChanges = function() return state.staged end,
+    GetStagedChanges = function(id)
+        assert(id == 100)
+        if state.staged then return state.nodes or { 5, 6 }, { 7 }, { 8 } end
+    end,
+    GetNodeInfo = function(_, id)
+        local rank = id == 5 and state.rank or 1
+        return { ranksPurchased = rank, currentRank = rank,
+            activeEntry = { entryID = id == 8 and state.choice or id } }
+    end,
+    RollbackConfig = function(id)
+        assert(id == 100 and not state.combat)
+        state.rollbacks = (state.rollbacks or 0) + 1
+        state.staged = false
+        return true
+    end,
+    GenerateImportString = function(id) return "build" .. (id == 100 and state.applied or id) end,
+}
+
+local function noop() end
+C_Timer = {}
+function C_Timer.NewTimer(delay, fn)
+    local timer = { callback = fn, delay = delay, Cancel = function(self) self.cancelled = true end }
+    timers[#timers + 1] = timer
+    return timer
+end
+C_Timer.After = C_Timer.NewTimer
+local function tick()
+    local due = timers
+    timers = {}
+    for _, t in ipairs(due) do
+        if not t.cancelled then
+            if t.delay == 10 then state.timeout = t.callback else t.callback() end
+        end
+    end
+end
+
+StaticPopupDialogs, SlashCmdList, YES, NO = {}, {}, "Yes", "No"
+function StaticPopup_Show(id, name, _, data)
+    popup = { dialog = StaticPopupDialogs[id], data = data, name = name }
+    return popup
+end
+function StaticPopup_Hide() popup = nil end
+local function answer(yes)
+    local p = popup
+    popup = nil
+    if yes then p.dialog.OnAccept(nil, p.data) else p.dialog.OnCancel() end
+end
+
+local widget = {
+    RegisterEvent = noop, UnregisterEvent = noop, SetPoint = noop, SetSize = noop,
+    SetEnabled = noop, SetJustifyH = noop, SetDefaultText = noop, SetScrollMode = noop,
+    SetText = function(self, text) self.text = text end,
+    SetScript = function(self, name, fn) self[name] = fn end,
+    IsVisible = function(self) return self.shown end,
+    Hide = function(self) self.shown = false; if self.OnHide then self.OnHide() end end,
+    CreateFontString = function() return CreateFrame("Label") end,
+    SetupMenu = function(self, fn) self.generate = fn end,
+    GenerateMenu = function(self) self.items, self.current = {}, nil; self.generate(self, self) end,
+    CreateRadio = function(self, label, selected, choose, id)
+        self.items[label] = function() choose(id) end
+        if selected(id) then self.current = label end
+        return self
+    end,
+}
+function CreateFrame(kind)
+    local frame = setmetatable({}, { __index = widget })
+    if not events then events = frame end
+    if kind == "DropdownButton" then menus[#menus + 1] = frame end
+    if kind == "Button" then shortcut = frame end
+    return frame
+end
+Settings = {
+    RegisterCanvasLayoutCategory = function(frame, title)
+        panel = frame
+        return { GetID = function() return title end }
+    end,
+    RegisterAddOnCategory = noop,
+    OpenToCategory = function(title)
+        assert(title == "AutoTalentSwapper")
+        panel.shown = true
+        panel:OnShow()
+    end,
+}
+PlayerSpellsFrame = { TalentsFrame = {} }
+EventUtil = { ContinueOnAddOnLoaded = function(_, fn) fn() end }
+local function fire(event, arg) events:OnEvent(event, arg) end
+local function enter(kind)
+    state.kind = kind
+    fire("PLAYER_ENTERING_WORLD")
+    tick()
+end
+
+addon = {}
+state = { spec = 64, ids = { 11, 12 }, applied = 11, selected = 11, calls = 0, result = result.LoadInProgress }
+for file in io.lines("AutoTalentSwapper.toc") do
+    file = file:gsub("%s+$", "")
+    if file:match("%.lua$") then
+        assert(loadfile(file))("AutoTalentSwapper", addon)
+    end
+end
+fire("ADDON_LOADED", "AutoTalentSwapper")
+enter("none")
+check(not popup and state.calls == 0, "None by default")
+shortcut:OnClick()
+check(panel.shown and #menus == 9 and menus[1].current == "Suggest", "settings shortcut and defaults")
+local specs, world = menus[2], menus[9]
+check(specs.current == "Frost (active)" and specs.items.Fire, "defaults to active specialization")
+for i = 3, 9 do
+    check(menus[i].current == "None", "unassigned dropdown " .. i)
+    menus[i].items["Set 12"]()
+end
+specs.items.Fire()
+for i = 3, 9 do
+    local menu = menus[i]
+    check(menu.current == "None" and menu.items["Set 13"] and not menu.items["Set 12"],
+        "only inactive specialization loadouts in dropdown " .. i)
+end
+world.items["Set 13"]()
+fire("TRAIT_CONFIG_LIST_UPDATED")
+check(specs.current == "Fire" and world.current == "Set 13", "keep edited specialization on refresh")
+check(addon.Assignment(63, "world") == 13 and addon.Assignment(64, "world") == 12,
+    "save inactive assignment independently")
+world.items.None()
+check(not addon.Assignment(63, "world") and addon.Assignment(64, "world") == 12,
+    "None only clears the edited specialization")
+world.items["Set 13"]()
+local target = addon.Target()
+check(state.spec == 64 and addon.Spec() == 64 and state.calls == 0, "editing never changes active specialization")
+check(target.spec == 64 and target.id == 12, "only active specialization determines the target")
+panel:Hide()
+shortcut:OnClick()
+check(specs.current == "Frost (active)" and world.current == "Set 12" and not world.items["Set 13"],
+    "reopening the panel restores active specialization")
+specs.items.Fire()
+check(world.current == "Set 13", "inactive specialization assignment persists after reopening")
+panel:Hide()
+tick()
+check(popup and popup.name == "Set 12" and state.calls == 0, "suggest only")
+answer(false)
+fire("ZONE_CHANGED_NEW_AREA")
+fire("PLAYER_REGEN_ENABLED")
+tick()
+check(not popup and state.calls == 0, "declined for this visit")
+enter("raid")
+state.kind = "party"
+answer(true)
+check(state.calls == 0, "stale popup rejected")
+enter("party")
+answer(true)
+check(state.request == 12 and state.selected == 11 and #messages == 0, "wait for commit")
+fire("TRAIT_CONFIG_UPDATED", 100)
+check(state.selected == 11, "unrelated update not a commit")
+state.applied = 12
+fire("TRAIT_CONFIG_UPDATED", 100)
+check(state.selected == 12 and #messages == 1, "committed suggestion")
+tick()
+state.timeout()
+check(#messages == 1, "obsolete timeout ignored")
+
+state.kind = "arena"
+check(not addon.Environment(), "ignore queued bracket")
+state.size = 2
+check(addon.Environment() == "arena2", "2v2")
+state.size = 3
+check(addon.Environment() == "arena3", "3v3")
+state.shuffle, state.size = true, 0
+check(addon.Environment() == "arena3", "shuffle")
+state.kind, state.map = "pvp", 489
+check(addon.Environment() == "bg", "normal BG")
+for _, id in ipairs({ 30, 628, 1191, 2118, 2799 }) do
+    state.map = id
+    check(addon.Environment() == "epic", "epic BG " .. id)
+end
+state.rated = true
+check(addon.Environment() == "bg", "rated precedence")
+state.rated, state.capacity, state.map = false, 40, 999
+check(addon.Environment() == "epic", "large BG fallback")
+state.kind = "scenario"
+check(not addon.Environment(), "unsupported instance")
+
+SlashCmdList.AUTOTALENTSWAPPER("")
+menus[1].items.Automatic()
+world.items.None()
+state.selected, state.applied = 11, 11
+enter("raid")
+check(state.calls == 1, "defer swaps while editing settings")
+panel:Hide()
+enter("none")
+check(state.calls == 1, "None clears assignment")
+state.combat = true
+enter("raid")
+check(state.calls == 1, "combat")
+state.combat = false
+fire("PLAYER_REGEN_ENABLED")
+tick()
+check(state.calls == 2 and not popup, "automatic on leaving combat")
+state.applied = 12
+fire("TRAIT_CONFIG_UPDATED", 100)
+check(messages[2]:find("Automatically switched to") and messages[2]:find("Set 12"), "automatic notification")
+enter("raid")
+check(state.calls == 2, "already selected")
+state.selected, state.applied = 11, 11
+state.started, state.key = true, true
+enter("party")
+enter("pvp")
+enter("arena")
+check(state.calls == 2, "active key or match")
+state.staged = true
+enter("raid")
+check(state.calls == 2, "preserve edits")
+state.staged, state.ids = false, { 11 }
+enter("raid")
+check(state.calls == 2, "deleted loadout")
+state.ids, state.spec = { 11, 12 }, 63
+fire("PLAYER_SPECIALIZATION_CHANGED", "player")
+tick()
+check(state.calls == 2, "isolated spec")
+state.spec, state.blocked = 64, true
+enter("raid")
+check(state.calls == 2, "CanEditTalents restriction")
+state.blocked = false
+tick()
+check(state.calls == 3, "transient restriction retry")
+fire("CONFIG_COMMIT_FAILED", 100)
+tick()
+check(state.selected == 11 and messages[#messages]:find("interrupted"), "failed commit")
+state.result = result.Error
+enter("raid")
+check(state.selected == 11 and messages[#messages]:find("Load failed") and not state.staged, "immediate failure")
+state.result = result.LoadInProgress
+enter("raid")
+tick()
+state.timeout()
+tick()
+check(state.selected == 11 and messages[#messages]:find("Could not confirm"), "timeout")
+state.starter, state.result, state.applied = true, result.NoChangesNecessary, 12
+enter("raid")
+check(state.selected == 12 and not state.starter, "instant selection and starter transition")
+
+state.result, state.selected, state.applied = result.LoadInProgress, 11, 11
+addon.db.rules[64].dungeon = 11
+state.key = false
+enter("raid")
+local calls = state.calls
+fire("PLAYER_LEAVING_WORLD")
+enter("party")
+check(state.calls == calls, "no overlapping requests")
+state.applied = 12
+fire("TRAIT_CONFIG_UPDATED", 100)
+tick()
+check(state.request == 11 and state.calls == calls + 1, "recheck new environment after pending commit")
+state.applied = 11
+fire("TRAIT_CONFIG_UPDATED", 100)
+addon.db.mode = "suggest"
+state.kind, state.shuffle, state.size, state.started = "arena", false, nil, false
+enter("arena")
+check(not popup, "wait for arena team size")
+state.size = 2
+fire("UPDATE_BATTLEFIELD_STATUS")
+tick()
+check(popup and popup.data.key == "arena2", "arena bracket received late")
+state.combat = true
+fire("PLAYER_REGEN_DISABLED")
+check(not popup, "dismiss suggestion during combat")
+state.combat = false
+fire("PLAYER_REGEN_ENABLED")
+tick()
+check(popup ~= nil, "suggest after combat")
+state.started = true
+fire("PVP_MATCH_STATE_CHANGED")
+tick()
+check(not popup, "suggestion removed when match starts")
+state.selected, state.applied = 12, 11
+enter("raid")
+check(popup ~= nil, "stale selection does not suppress a real change")
+answer(false)
+SlashCmdList.AUTOTALENTSWAPPER("check")
+tick()
+check(popup ~= nil, "manual recheck after declining")
+state.result = result.Ready
+calls = state.calls
+answer(true)
+check(state.calls == calls + 1 and state.applied == 11, "Ready alone does not confirm a build")
+local count = #messages
+state.applied = 12
+fire("TRAIT_CONFIG_UPDATED", 100)
+check(#messages == count + 1, "confirm Ready after active update")
+
+-- An interrupted open-world swap can leave the requested build staged
+-- against the previous loadout. Never discard edits made since that request.
+addon.db.mode, addon.db.rules[64].world = "auto", 12
+state.result, state.selected, state.applied = result.LoadInProgress, 11, 11
+state.stageOnLoad, state.rollbacks = true, 0
+enter("none")
+fire("CONFIG_COMMIT_FAILED", 99)
+tick()
+check(state.staged and state.rollbacks == 0, "unrelated failure ignored")
+state.nodes = { 6, 5 }
+fire("CONFIG_COMMIT_FAILED", 100)
+tick()
+check(not state.staged and state.rollbacks == 1, "undo interrupted swap independent of node order")
+check(state.selected == 11 and state.applied == 11, "original build and selection retained")
+check(messages[#messages]:find("Undid"), "chat confirms cleanup")
+state.timeout()
+tick()
+check(state.rollbacks == 1, "obsolete timeout cannot undo twice")
+
+enter("none")
+state.combat = true
+fire("CONFIG_COMMIT_FAILED", 12)
+tick()
+check(state.staged, "wait for combat to end")
+state.combat = false
+fire("PLAYER_REGEN_ENABLED")
+check(not state.staged and state.rollbacks == 2, "undo after combat")
+
+enter("none")
+fire("CONFIG_COMMIT_FAILED", 100)
+state.choice = 9
+tick()
+check(state.staged and state.rollbacks == 2, "preserve a different choice on the same node")
+state.staged, state.choice = false, nil
+enter("none")
+tick()
+state.rank = 2
+state.timeout()
+tick()
+check(state.staged and state.rollbacks == 2, "preserve rank edits on timeout")
+state.staged, state.rank = false, nil
+enter("none")
+tick()
+state.timeout()
+tick()
+check(not state.staged and state.rollbacks == 3, "clean up unchanged edits on timeout")
+enter("none")
+fire("CONFIG_COMMIT_FAILED", 100)
+state.active = 101
+tick()
+check(state.staged and state.rollbacks == 3, "leave a different active config alone")
+state.active, state.staged = 100, false
+enter("none")
+fire("CONFIG_COMMIT_FAILED", 100)
+state.staged = false
+tick()
+check(state.rollbacks == 3, "Blizzard already cleared the edits")
+state.stageOnLoad = false
+enter("none")
+state.staged = true
+fire("CONFIG_COMMIT_FAILED", 100)
+tick()
+check(state.staged and state.rollbacks == 3, "do not undo unrecognized edits")
+state.staged, state.stageOnLoad = false, true
+addon.db.mode = "suggest"
+enter("none")
+answer(true)
+fire("CONFIG_COMMIT_FAILED", 100)
+tick()
+check(not state.staged and state.rollbacks == 4, "also undo interrupted accepted suggestions")
+log(checks .. " checks passed")

@@ -1,0 +1,7 @@
+package-as: AutoTalentSwapper
+enable-nolib-creation: no
+
+ignore:
+  - Images
+  - tests
+  - README.md

@@ -1,0 +1,9 @@
+## Interface: 120107
+## Title: AutoTalentSwapper
+## Notes: Suggest or apply saved talent loadouts when you enter a new environment.
+## Version: @project-version@
+## SavedVariablesPerCharacter: AutoTalentSwapperDB
+
+Rules.lua
+Core.lua
+Settings.lua
