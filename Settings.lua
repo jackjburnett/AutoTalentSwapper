@@ -1,5 +1,5 @@
 local addonName, addon = ...
-local panel, specMenu, mode, hint, advanced, prepOnly, prepLabel, footer
+local panel, specMenu, mode, hint, advanced, prepOnly, prepLabel, ruleHint, footer
 -- Only the settings panel uses this choice. Swap rules always use addon.Spec().
 local editedSpec
 local dropdowns = {}
@@ -64,9 +64,7 @@ local function addRuleMenu()
         end
         local function choose(id)
             if not spec or spec ~= editedSpec or key ~= row.key then return end
-            local rules = addon.db.rules
-            rules[spec] = rules[spec] or {}
-            rules[spec][key] = id ~= 0 and id or nil
+            addon.SetAssignment(spec, key, id ~= 0 and id or nil)
         end
 
         root:SetScrollMode(360)
@@ -88,6 +86,9 @@ local function refreshRules()
     local expanded = addon.db.advanced
     local environments = expanded and addon.environments or addon.basicEnvironments
     advanced:SetChecked(expanded)
+    ruleHint:SetText(expanded
+        and "Edit loadouts without changing your active specialization. None leaves your talents alone."
+        or "Choosing a PvP loadout or None replaces all advanced choices for that group.")
     prepOnly:SetShown(expanded)
     prepLabel:SetShown(expanded)
     prepOnly:SetEnabled(editedSpec ~= nil)
@@ -178,8 +179,7 @@ function addon.SetupSettings()
     specMenu = dropdown("Specialization", 156, true)
     specMenu:SetDefaultText("Choose a specialization")
     specMenu:SetupMenu(buildSpecMenu)
-    text("GameFontHighlightSmall", 24, 192,
-        "Edit loadouts without changing your active specialization. None leaves your talents alone.")
+    ruleHint = text("GameFontHighlightSmall", 24, 192, "")
     addPreparationCheckbox()
     for _ = 1, #addon.environments do addRuleMenu() end
     footer = text("GameFontHighlightSmall", 24, 0,

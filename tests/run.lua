@@ -761,12 +761,18 @@ state.applied = 12
 fire("TRAIT_CONFIG_UPDATED", 100)
 tick()
 
--- Basic PvP assignments apply to all brackets without replacing detailed settings.
+-- Choosing a basic PvP assignment updates its detailed rules. Toggling alone leaves them intact.
 fire("PLAYER_LEAVING_WORLD")
 state = { spec = 64, ids = { 11, 12, 14 }, applied = 11, selected = 11, calls = 0,
     result = result.LoadInProgress, kind = "arena", size = 2 }
 local frost = { dungeon = 12, raid = 14, dungeonPrepOnly = true, arena2 = 11, arena3 = 14,
     shuffle = 11, bg = 12, blitz = 11, epic = 12 }
+local function arenaChoices(rules, id)
+    return rules.arenas == id and rules.arena2 == id and rules.arena3 == id and rules.shuffle == id
+end
+local function battlegroundChoices(rules, id)
+    return rules.battlegrounds == id and rules.bg == id and rules.blitz == id and rules.epic == id
+end
 addon.db.rules[64] = frost
 addon.db.mode = "suggest"
 shortcut:OnClick()
@@ -781,16 +787,24 @@ check(arenas.current == "None" and battlegrounds.current == "None", "grouped PvP
 check(not addon.Target(), "unassigned basic Arenas ignores the advanced bracket")
 state.kind, state.map = "pvp", 489
 check(not addon.Target(), "unassigned basic Battlegrounds ignores the advanced BG choice")
+check(frost.arena2 == 11 and frost.arena3 == 14 and frost.shuffle == 11
+    and frost.bg == 12 and frost.blitz == 11 and frost.epic == 12,
+    "switching to basic mode leaves existing detailed rules intact")
 arenas.items["Set 12"]()
+check(arenaChoices(frost, 12) and frost.bg == 12 and frost.blitz == 11 and frost.epic == 12,
+    "Arenas updates only the three arena rules")
 battlegrounds.items["Set 14"]()
+check(battlegroundChoices(frost, 14) and arenaChoices(frost, 12),
+    "Battlegrounds updates all three BG rules without changing arenas")
 specs.items.Fire()
 check(not advanced:GetChecked() and arenas.current == "None" and battlegrounds.current == "None",
     "basic mode is character-wide but grouped rules are per spec")
 arenas.items["Set 13"]()
 battlegrounds.items["Set 13"]()
 local fireRules = addon.db.rules[63]
-check(fireRules.arenas == 13 and fireRules.battlegrounds == 13 and frost.arenas == 12 and frost.battlegrounds == 14,
-    "editing Fire grouped rules leaves Frost rules intact")
+check(arenaChoices(fireRules, 13) and battlegroundChoices(fireRules, 13)
+    and arenaChoices(frost, 12) and battlegroundChoices(frost, 14),
+    "editing Fire groups updates Fire alone, including all detailed assignments")
 specs.items["Frost (active)"]()
 check(arenas.current == "Set 12" and battlegrounds.current == "Set 14", "restore the selected spec's basic choices")
 local function checkRule(key, id)
@@ -809,11 +823,13 @@ checkRule("arena3", 12)
 state.shuffle = true
 checkRule("shuffle", 12)
 arenas.items.None()
-check(not addon.Target() and frost.shuffle == 11, "clearing basic Arenas cannot fall back to Shuffle")
+check(not addon.Target() and arenaChoices(frost, nil) and battlegroundChoices(frost, 14),
+    "Arenas None clears the group and all three arena choices")
 arenas.items["Set 12"]()
 state.kind, state.shuffle = "pvp", false
 battlegrounds.items.None()
-check(not addon.Target() and frost.epic == 12, "clearing basic Battlegrounds cannot fall back to Epic")
+check(not addon.Target() and battlegroundChoices(frost, nil) and arenaChoices(frost, 12),
+    "Battlegrounds None clears the group and all three BG choices")
 battlegrounds.items["Set 14"]()
 panel:Hide()
 enter("party")
@@ -830,19 +846,35 @@ check(not advanced:GetChecked() and arenas.current == "Set 12" and battlegrounds
 toggleAdvanced()
 check(addon.db.advanced and prepOnly.shown and prepOnly:GetChecked() and addon.Target().prepOnly,
     "advanced mode restores Mythic+ Only")
-for i, id in ipairs({ 11, 14, 11, 12, 11, 12 }) do
+for i, id in ipairs({ 12, 12, 12, 14, 14, 14 }) do
     local menu = menus[i + 4]
-    check(menu.shown and menu.current == "Set " .. id, "restore advanced assignment for " .. keys[i + 2])
+    check(menu.shown and menu.current == "Set " .. id, "advanced dropdown reflects group choice for " .. keys[i + 2])
 end
 state.kind = "arena"
+menus[6].items["Set 14"]()
+check(frost.arena2 == 12 and frost.shuffle == 12 and frost.arenas == 12, "advanced 3v3 changes only its own rule")
 checkRule("arena3", 14)
 menus[5].items.None()
 state.size = 2
 check(not addon.Target() and frost.arenas == 12, "advanced None ignores the saved basic arena assignment")
 state.kind = "pvp"
+menus[9].items["Set 11"]()
+check(frost.bg == 14 and frost.epic == 14 and frost.battlegrounds == 14, "advanced Blitz changes only its own rule")
 menus[10].items.None()
 check(not addon.Target() and frost.battlegrounds == 14, "advanced None ignores the saved basic BG assignment")
 toggleAdvanced()
+check(arenas.current == "Set 12" and battlegrounds.current == "Set 14", "advanced edits preserve basic selections")
+check(not frost.arena2 and frost.arena3 == 14 and frost.blitz == 11 and not frost.epic,
+    "returning to basic mode does not reapply the groups")
+checkRule("epic", 14)
+arenas.items["Set 12"]()
+check(arenaChoices(frost, 12) and frost.blitz == 11 and not frost.epic,
+    "reselecting the same Arenas choice overwrites only arena customizations")
+battlegrounds.items["Set 14"]()
+check(battlegroundChoices(frost, 14) and arenaChoices(frost, 12),
+    "reselecting the same Battlegrounds choice overwrites BG customizations")
+check(frost.dungeon == 12 and frost.raid == 14 and frost.dungeonPrepOnly and arenaChoices(fireRules, 13)
+    and battlegroundChoices(fireRules, 13), "group changes preserve PvE rules and other specializations")
 menus[1].items.Automatic()
 panel:Hide()
 state.matchState, state.blitz = match.Engaged, true

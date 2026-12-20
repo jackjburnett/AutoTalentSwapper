@@ -107,6 +107,20 @@ function addon.Assignment(spec, key)
     return rules and rules[key]
 end
 
+function addon.SetAssignment(spec, key, id)
+    local rules = addon.db.rules[spec] or {}
+    addon.db.rules[spec] = rules
+    rules[key] = id
+
+    -- Only a deliberate group selection replaces individual choices.
+    -- Selecting None passes nil and clears the same assignments.
+    if not addon.db.advanced then
+        for member, group in pairs(groups) do
+            if group == key then rules[member] = id end
+        end
+    end
+end
+
 function addon.Target()
     local spec, key = addon.Spec(), addon.Environment()
     if not spec or not key then return nil, "No specialization or supported environment detected." end

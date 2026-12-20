@@ -20,7 +20,9 @@ The **Specialization** dropdown starts on your active spec. Choose any spec for 
 
 Leave **Advanced options** unchecked under **Swap mode** to use four dropdowns. **Dungeons** applies to all dungeon difficulties, **Raids** applies to every raid, **Arenas** covers 2v2, 3v3 and Solo Shuffle, and **Battlegrounds** covers regular, rated, Blitz and epic battlegrounds.
 
-Check **Advanced options** for the individual PvP assignments below and the **Mythic+ Only** checkbox. Both views use the same dungeon and raid loadouts. Each view saves its own PvP choices per specialization. Unassigned dropdowns start at **None**.
+Choosing **Arenas** in basic mode also sets 2v2, 3v3 and Solo Shuffle to that loadout. Choosing **Battlegrounds** also sets regular and rated battlegrounds, RBG Blitz and Epic Battlegrounds. Selecting **None** clears the entire group for the specialization you are editing.
+
+Check **Advanced options** to customize individual PvP assignments or enable **Mythic+ Only**. Individual edits leave the basic group choice intact. Switching modes alone keeps your settings. Selecting the group loadout again overwrites those individual edits. Both modes share dungeon and raid loadouts.
 
 New characters start in basic mode. Characters upgrading with individual PvP assignments or **Mythic+ Only** enabled start in advanced mode to preserve their settings. This preference applies to all specializations on the character.
 
@@ -41,9 +43,7 @@ Leaving an instance keeps your current talents. The addon ignores any Open World
 
 In advanced mode, enable **Mythic+ Only** under **Dungeons** to wait until WoW reports a key in the Font of Power. This option is off by default and saved per specialization. Basic mode hides and ignores it. Another player's key may not be visible to your client. WoW can still require a cast, so wait for the swap to finish before starting the run.
 
-**Solo Shuffle** starts at **None** and is independent of the **3v3 Arenas** assignment.
-
-**RBG Blitz** starts at **None** even if you already have a **Battlegrounds** assignment. The addon retries for up to 10 seconds if battleground talent data is still loading. Type `/ats status` during preparation to see the detected activity, specialization, mode, assigned loadout and any restrictions. This command never changes talents.
+The addon retries for up to 10 seconds if battleground talent data is still loading. Type `/ats status` during preparation to see the detected activity, specialization, mode, assigned loadout and any restrictions. This command never changes talents.
 
 ## Game limits
 
