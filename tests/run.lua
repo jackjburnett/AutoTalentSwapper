@@ -1,6 +1,6 @@
 -- Run with Lua 5.1 from the repository root. The addon itself needs no libraries.
 local addon, state, events, panel, shortcut, popup
-local menus, timers, messages = {}, {}, {}
+local menus, timers, messages, labels = {}, {}, {}, {}
 local log = print
 local checks = 0
 local function check(condition, description)
@@ -15,14 +15,18 @@ end
 function GetMaxBattlefieldID() return 2 end
 function GetBattlefieldStatus(i)
     if i == 1 then return "queued", "Arena", 3 end
+    if state.queuedOnly then return "queued", "Battleground", 0 end
     return "active", "Arena", state.size
 end
 function InCombatLockdown() return state.combat end
 function UnitIsDeadOrGhost() return state.dead end
 C_PvP = {
+    IsBattleground = function() return state.battleground or state.kind == "pvp" end,
     IsRatedBattleground = function() return state.rated end,
     IsRatedSoloRBG = function() return state.blitz end,
+    IsSoloRBG = function() return state.soloRBG end,
     IsSoloShuffle = function() return state.shuffle end,
+    GetActiveMatchState = function() return state.matchState or (state.started and 3 or 2) end,
     HasMatchStarted = function() return state.started end,
 }
 C_ChallengeMode = { IsChallengeModeActive = function() return state.key end }
@@ -42,7 +46,8 @@ C_SpecializationInfo = {
     end,
 }
 local result = { Error = 0, NoChangesNecessary = 1, LoadInProgress = 2, Ready = 3 }
-Enum = { LoadConfigResult = result }
+local match = { Inactive = 0, Waiting = 1, StartUp = 2, Engaged = 3, PostRound = 4, Complete = 5 }
+Enum = { LoadConfigResult = result, PvPMatchState = match }
 C_ClassTalents = {
     GetActiveConfigID = function() return state.active or 100 end,
     GetConfigIDsBySpecID = function(spec)
@@ -124,7 +129,11 @@ local widget = {
     SetScript = function(self, name, fn) self[name] = fn end,
     IsVisible = function(self) return self.shown end,
     Hide = function(self) self.shown = false; if self.OnHide then self.OnHide() end end,
-    CreateFontString = function() return CreateFrame("Label") end,
+    CreateFontString = function()
+        local label = CreateFrame("Label")
+        labels[#labels + 1] = label
+        return label
+    end,
     SetupMenu = function(self, fn) self.generate = fn end,
     GenerateMenu = function(self) self.items, self.current = {}, nil; self.generate(self, self) end,
     CreateRadio = function(self, label, selected, choose, id)
@@ -162,14 +171,29 @@ local function enter(kind)
 end
 
 addon = {}
+local metadata = {}
+C_AddOns = {
+    GetAddOnMetadata = function(name, field)
+        assert(name == "AutoTalentSwapper")
+        return metadata[field]
+    end,
+}
 state = { spec = 64, ids = { 11, 12 }, applied = 11, selected = 11, calls = 0, result = result.LoadInProgress }
 for file in io.lines("AutoTalentSwapper.toc") do
     file = file:gsub("%s+$", "")
+    local field, value = file:match("^## ([%w%-]+): (.+)$")
+    if field then metadata[field] = value end
     if file:match("%.lua$") then
         assert(loadfile(file))("AutoTalentSwapper", addon)
     end
 end
 fire("ADDON_LOADED", "AutoTalentSwapper")
+check(metadata.Author and labels[2].text:find("By " .. metadata.Author, 1, true), "show TOC author")
+if metadata.Version:match("^@") then
+    check(labels[2].text == "By " .. metadata.Author, "hide unexpanded version placeholder")
+else
+    check(labels[2].text:find("Version " .. metadata.Version, 1, true), "show packaged version")
+end
 enter("none")
 check(not popup and state.calls == 0, "None by default")
 shortcut:OnClick()
@@ -427,4 +451,92 @@ answer(true)
 fire("CONFIG_COMMIT_FAILED", 100)
 tick()
 check(not state.staged and state.rollbacks == 4, "also undo interrupted accepted suggestions")
+
+-- Start a fresh visit with only PvP assignments. A queue alone is not a match.
+fire("PLAYER_LEAVING_WORLD")
+state = { spec = 64, ids = { 11, 12 }, applied = 11, selected = 11, calls = 0,
+    result = result.LoadInProgress, queuedOnly = true, matchState = match.Inactive }
+addon.db.rules[64] = { bg = 12, arena2 = 12, arena3 = 12 }
+addon.db.mode = "suggest"
+enter("none")
+fire("UPDATE_BATTLEFIELD_STATUS")
+tick()
+check(addon.Environment() == "world" and not popup and state.calls == 0, "queues alone do not trigger PvP rules")
+
+state.kind, state.size, state.queuedOnly = "arena", 2, false
+state.map, state.matchState = 489, match.StartUp
+for _, flag in ipairs({ "rated", "blitz", "soloRBG", "battleground" }) do
+    state[flag] = true
+    check(addon.Environment() == "bg", "Blizzard BG flag overrides arena instance type: " .. flag)
+    state[flag] = false
+end
+
+state.ids = { 11 }
+enter("pvp")
+check(not popup and state.calls == 0, "wait for saved BG loadout")
+state.ids = { 11, 12 }
+tick()
+check(popup and popup.data.key == "bg" and popup.name == "Set 12", "BG loadout arrives without a new event")
+answer(false)
+fire("PLAYER_JOINED_PVP_MATCH")
+tick()
+check(not popup and state.calls == 0, "late PvP join event respects declined suggestion")
+
+addon.db.mode = "auto"
+count = #messages
+SlashCmdList.AUTOTALENTSWAPPER("status")
+tick()
+check(table.concat(messages, " ", count + 1):find("Set 12", 1, true), "BG status shows assigned loadout")
+check(not panel.shown and not popup and state.calls == 0, "status never initiates a swap")
+
+state.matchState, state.started = match.Engaged, false
+enter("pvp")
+check(state.calls == 0, "Engaged blocks swaps even when HasMatchStarted is false")
+state.matchState, state.started = match.StartUp, true
+enter("pvp")
+check(state.calls == 1 and state.request == 12, "StartUp allows an editable BG swap despite HasMatchStarted")
+state.applied = 12
+fire("TRAIT_CONFIG_UPDATED", 100)
+tick()
+check(state.selected == 12 and state.calls == 1, "BG swap completes once")
+
+state.matchState, state.blitz = match.Inactive, true
+state.applied, state.selected = 11, 11
+enter("pvp")
+check(state.calls == 1, "wait for previous match state to clear")
+state.matchState, state.blocked = match.Waiting, true
+tick()
+check(state.calls == 1, "CanEditTalents still gates Blitz during preparation")
+state.blocked = false
+tick()
+check(state.calls == 2 and state.request == 12, "Blitz retry during preparation")
+state.applied = 12
+fire("TRAIT_CONFIG_UPDATED", 100)
+fire("PLAYER_JOINED_PVP_MATCH")
+tick()
+check(state.calls == 2, "late match event cannot repeat a completed swap")
+state.blitz, state.rated = false, true
+enter("pvp")
+state.applied, state.selected = 11, 11
+tick()
+check(state.calls == 3, "detect a different active build restored during rated BG entry")
+state.applied = 12
+fire("TRAIT_CONFIG_UPDATED", 100)
+tick()
+state.applied, state.selected, state.blocked = 11, 11, true
+enter("pvp")
+state.matchState, state.blocked = match.Engaged, false
+tick()
+check(state.calls == 3, "stop retries when the gates open")
+state.matchState, state.started, state.ids = match.StartUp, false, { 11 }
+enter("pvp")
+for _ = 1, 12 do tick() end
+check(state.calls == 3 and messages[#messages]:find("unavailable") and #timers == 0,
+    "missing BG loadout reports a bounded failure")
+state.ids = { 11, 12 }
+fire("ACTIVE_COMBAT_CONFIG_CHANGED", 100)
+fire("PVP_MATCH_ACTIVE")
+fire("PLAYER_ENTERING_BATTLEGROUND")
+tick()
+check(state.calls == 4, "new active configuration restarts checks without multiple requests")
 log(checks .. " checks passed")

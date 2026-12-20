@@ -5,7 +5,7 @@ addon.environments = {
     { key = "arena3", label = "3v3 Arenas & Solo Shuffle" },
     { key = "dungeon", label = "Dungeons & Mythic+" },
     { key = "raid", label = "Raids" },
-    { key = "bg", label = "Battlegrounds & Rated" },
+    { key = "bg", label = "Battlegrounds, Blitz & RBGs" },
     { key = "epic", label = "Epic Battlegrounds" },
     { key = "world", label = "Open World" },
 }
@@ -21,6 +21,19 @@ local epicMaps = {
 
 function addon.Environment()
     local _, kind, _, _, capacity, _, _, mapID = GetInstanceInfo()
+    -- Match flags can be available before the instance and queue details.
+    -- A pending queue alone must never change the open-world assignment.
+    local battleground = C_PvP.IsBattleground()
+    if battleground or kind == "pvp" or kind == "arena" then
+        if C_PvP.IsRatedSoloRBG() or C_PvP.IsSoloRBG() or C_PvP.IsRatedBattleground() then
+            return "bg"
+        end
+        if battleground or kind == "pvp" then
+            if epicMaps[mapID] or (capacity or 0) >= 40 then return "epic" end
+            if mapID and mapID > 0 then return "bg" end
+            return
+        end
+    end
     if kind == "arena" then
         if C_PvP.IsSoloShuffle() then return "arena3" end
         for i = 1, GetMaxBattlefieldID() do
@@ -31,10 +44,6 @@ function addon.Environment()
             end
         end
         -- The active queue can arrive after PLAYER_ENTERING_WORLD.
-    elseif kind == "pvp" then
-        if C_PvP.IsRatedBattleground() or C_PvP.IsRatedSoloRBG() then return "bg" end
-        if epicMaps[mapID] or (capacity or 0) >= 40 then return "epic" end
-        if mapID and mapID > 0 then return "bg" end
     elseif kind == "party" then
         return "dungeon"
     elseif kind == "raid" then
@@ -72,7 +81,7 @@ end
 
 function addon.Target()
     local spec, key = addon.Spec(), addon.Environment()
-    if not spec or not key then return end
+    if not spec or not key then return nil, "No specialization or supported environment detected." end
     local id = addon.Assignment(spec, key)
     if not id then return end
 
@@ -83,4 +92,5 @@ function addon.Target()
             return { spec = spec, key = key, id = id, name = option.name, mode = addon.db.mode }
         end
     end
+    return nil, "Assigned loadout is unavailable."
 end

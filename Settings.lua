@@ -114,12 +114,20 @@ function addon.SetupSettings()
     panel = CreateFrame("Frame")
     panel:Hide()
     text("GameFontNormalLarge", 16, 16, addonName)
-    mode = dropdown("Swap mode (all specs)", 56)
+    local author = C_AddOns.GetAddOnMetadata(addonName, "Author")
+    local version = C_AddOns.GetAddOnMetadata(addonName, "Version")
+    local credit = "By " .. author
+    if version and not version:match("^@") then
+        credit = credit .. "  |cff888888/|r  Version " .. version
+    end
+    text("GameFontHighlightSmall", 16, 38, credit)
+
+    mode = dropdown("Swap mode (all specs)", 64)
     mode:SetupMenu(function(_, root)
         root:CreateRadio("Suggest", modeSelected, chooseMode, "suggest")
         root:CreateRadio("Automatic", modeSelected, chooseMode, "auto")
     end)
-    hint = text("GameFontHighlightSmall", 24, 94, "")
+    hint = text("GameFontHighlightSmall", 24, 102, "")
     specMenu = dropdown("Specialization", 140, true)
     specMenu:SetDefaultText("Choose a specialization")
     specMenu:SetupMenu(buildSpecMenu)
@@ -129,7 +137,7 @@ function addon.SetupSettings()
         addRuleMenu(environment, 204 + (index - 1) * 40)
     end
     text("GameFontHighlightSmall", 24, 500,
-        "Changes take effect when you close these settings. Use /ats check to try again.")
+        "Close settings to apply. Use /ats status to inspect the current rule or /ats check to retry.")
     text("GameFontHighlightSmall", 24, 526,
         "Swaps require being out of combat, before a Mythic+ key starts or during PvP preparation.")
 
@@ -152,6 +160,8 @@ function addon.SetupSettings()
     SlashCmdList.AUTOTALENTSWAPPER = function(command)
         if command:lower():match("^%s*check%s*$") then
             addon.Recheck()
+        elseif command:lower():match("^%s*status%s*$") then
+            addon.Status()
         else
             openSettings()
         end

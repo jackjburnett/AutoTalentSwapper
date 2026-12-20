@@ -22,13 +22,15 @@ The **Specialization** dropdown starts on your active spec. Choose any spec for 
 | 3v3 Arenas & Solo Shuffle | Active three-player brackets and Solo Shuffle |
 | Dungeons & Mythic+ | Five-player instances, including the preparation period before a key starts |
 | Raids | Raid instances at all difficulties |
-| Battlegrounds & Rated | Regular battlegrounds, rated battlegrounds and Blitz |
+| Battlegrounds, Blitz & RBGs | Regular battlegrounds, rated battlegrounds and Battleground Blitz |
 | Epic Battlegrounds | Alterac Valley, Isle of Conquest, Ashran, Wintergrasp, Slayer's Rise and other large battlegrounds reporting capacity of at least 40 |
 | Open World | Areas outside instances, including cities |
 
 Close the panel to check your current environment. The addon also checks on login, loading screens, specialization changes and relevant game events. Declining a suggestion skips that visit. Use `/ats check` to try the current rule again. A successful switch prints a local chat message.
 
 **None** does not restore your previous build. For example, assign an Open World loadout if you want to switch back when leaving a dungeon.
+
+For Blitz and rated battlegrounds, assign a loadout under **Battlegrounds, Blitz & RBGs**. The addon retries for up to 10 seconds if talent data is still loading. Type `/ats status` during preparation to see the detected activity, specialization, mode, assigned loadout and any restrictions. This command never changes talents.
 
 ## Game limits
 

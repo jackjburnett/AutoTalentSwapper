@@ -22,13 +22,25 @@ local function dismiss()
     end
 end
 
+local function isBG(key)
+    return key == "bg" or key == "epic"
+end
+
 local function locked(key)
-    if InCombatLockdown() or UnitIsDeadOrGhost("player") then return true end
-    if key == "dungeon" then return C_ChallengeMode.IsChallengeModeActive() end
-    if key == "arena2" or key == "arena3" or key == "bg" or key == "epic" then
-        return C_PvP.HasMatchStarted()
+    if InCombatLockdown() then return "In combat." end
+    if UnitIsDeadOrGhost("player") then return "Dead or ghost." end
+    if key == "dungeon" and C_ChallengeMode.IsChallengeModeActive() then return "Mythic+ is active." end
+    if isBG(key) then
+        local state, match = C_PvP.GetActiveMatchState(), Enum.PvPMatchState
+        -- During the countdown, let CanEditTalents make the final decision.
+        if state == match.Waiting or state == match.StartUp then return end
+        if state == match.Engaged or state == match.PostRound or state == match.Complete then
+            return "Battleground preparation has ended."
+        end
     end
-    return false
+    if (isBG(key) or key == "arena2" or key == "arena3") and C_PvP.HasMatchStarted() then
+        return "PvP match has started."
+    end
 end
 
 local function selected(target)
@@ -38,6 +50,41 @@ local function selected(target)
     -- Another addon may have applied a build without updating the saved selection.
     local active = talents.GetActiveConfigID()
     return active and C_Traits.GenerateImportString(active) == C_Traits.GenerateImportString(target.id)
+end
+
+function addon.Status()
+    local _, spec = addon.Spec()
+    local _, kind = GetInstanceInfo()
+    local key = addon.Environment()
+    local label = kind or "Unknown"
+    for _, env in ipairs(addon.environments) do
+        if env.key == key then label = env.label end
+    end
+    if key == "bg" then
+        if C_PvP.IsRatedSoloRBG() or C_PvP.IsSoloRBG() then label = "Blitz"
+        elseif C_PvP.IsRatedBattleground() then label = "Rated battleground"
+        else label = "Battleground" end
+    end
+    local target, reason = addon.Target()
+    message(table.concat({ spec or "No spec", label, addon.db.mode, target and target.name or "None" }, " / "))
+    if not target then
+        message(reason or "No loadout assigned.")
+        return
+    end
+    local active = talents.GetActiveConfigID()
+    local restriction = locked(key)
+    if pending then message("Waiting for a talent swap to finish.")
+    elseif restriction then message(restriction)
+    elseif not active then message("Talent data is still loading.")
+    elseif C_Traits.ConfigHasStagedChanges(active) then message("Unapplied talent changes.")
+    elseif C_Traits.GenerateImportString(target.id) == "" then message("Loadout data unavailable.")
+    elseif selected(target) then message("Already selected.")
+    elseif editing then message("Close the settings panel to check this rule.")
+    elseif offered then message("Waiting for confirmation.")
+    else
+        local allowed, errorText = talents.CanEditTalents()
+        message(allowed and "Ready. Use /ats check to retry." or errorText or "Talent changes unavailable.")
+    end
 end
 
 -- RollbackConfig discards every staged edit. Record the exact changes made by
@@ -170,24 +217,44 @@ StaticPopupDialogs[popup] = {
 local function evaluate(retries)
     timer = nil
     if not inWorld or pending or editing then return end
-    local target = addon.Target()
+    local target, unavailable = addon.Target()
+    local bg = target and isBG(target.key)
+    if not target and unavailable then
+        bg = C_PvP.IsBattleground() or select(2, GetInstanceInfo()) == "pvp"
+    end
+    retries = retries or (bg and 10 or 3)
     if not sameRule(target, offered) then dismiss() end
     if not target then
-        handled = nil
+        if bg and unavailable then
+            if retries > 0 then schedule(1, retries - 1) else message(unavailable) end
+        else
+            handled = nil
+        end
         return
     end
     if locked(target.key) then
         dismiss()
+        if bg and retries > 0 and C_PvP.GetActiveMatchState() == Enum.PvPMatchState.Inactive then
+            schedule(1, retries - 1)
+        end
+        return
+    end
+    if sameRule(target, handled) then
+        if offered and selected(target) then dismiss() end
+        return
+    end
+
+    local active = talents.GetActiveConfigID()
+    if bg and (not active or C_Traits.GenerateImportString(target.id) == "") then
+        if retries > 0 then schedule(1, retries - 1) else message("Battleground loadout data unavailable.") end
         return
     end
     if selected(target) then
         dismiss()
-        handled = target
+        -- The instance can restore a different build shortly after zoning in.
+        if bg and retries > 0 then schedule(1, retries - 1) else handled = target end
         return
     end
-    if sameRule(target, handled) then return end
-
-    local active = talents.GetActiveConfigID()
     local allowed, reason = talents.CanEditTalents()
     if not active or not allowed then
         if retries > 0 then
@@ -213,8 +280,9 @@ end
 
 -- Coalesce the burst of queue, zone and spec events during loading screens.
 schedule = function(delay, retries)
-    if timer then timer:Cancel() end
-    timer = C_Timer.NewTimer(delay or 0.4, function() evaluate(retries or 3) end)
+    -- Frequent queue updates must not keep pushing the first check back.
+    if timer then return end
+    timer = C_Timer.NewTimer(delay or 0.4, function() evaluate(retries) end)
 end
 
 function addon.Recheck()
@@ -239,7 +307,8 @@ local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 local worldEvents = {
     "PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD", "ZONE_CHANGED_NEW_AREA",
-    "UPDATE_BATTLEFIELD_STATUS", "PVP_MATCH_STATE_CHANGED",
+    "UPDATE_BATTLEFIELD_STATUS", "PVP_MATCH_STATE_CHANGED", "PVP_MATCH_ACTIVE",
+    "PLAYER_ENTERING_BATTLEGROUND", "PLAYER_JOINED_PVP_MATCH", "ACTIVE_COMBAT_CONFIG_CHANGED",
     "CHALLENGE_MODE_START", "CHALLENGE_MODE_RESET", "CHALLENGE_MODE_COMPLETED",
     "PLAYER_SPECIALIZATION_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
     "PLAYER_ALIVE", "PLAYER_UNGHOST", "TRAIT_CONFIG_LIST_UPDATED",
@@ -256,7 +325,9 @@ events:SetScript("OnEvent", function(self, event, arg)
         for _, name in ipairs(worldEvents) do self:RegisterEvent(name) end
     elseif event == "TRAIT_CONFIG_UPDATED" then
         if pending and arg == pending.active then finish(pending) end
-        if offered then schedule() end
+        if offered or (inWorld and C_PvP.IsBattleground() and arg == talents.GetActiveConfigID()) then
+            schedule()
+        end
         addon.RefreshSettings()
     elseif event == "CONFIG_COMMIT_FAILED" then
         if pending and (arg == pending.active or arg == pending.id) then fail() end
@@ -264,6 +335,7 @@ events:SetScript("OnEvent", function(self, event, arg)
         cleanUpFailure(pending)
     elseif event == "PLAYER_LEAVING_WORLD" then
         inWorld = false
+        if timer then timer:Cancel(); timer = nil end
         dismiss()
     elseif event == "PLAYER_REGEN_DISABLED" or event == "CHALLENGE_MODE_START" then
         if offered then

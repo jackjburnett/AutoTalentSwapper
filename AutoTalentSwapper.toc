@@ -1,5 +1,7 @@
 ## Interface: 120107
 ## Title: AutoTalentSwapper
+## Author: KarvelWoW
+## X-Curse-Project-ID: 1888249
 ## Notes: Suggest or apply saved talent loadouts when you enter a new environment.
 ## Version: @project-version@
 ## SavedVariablesPerCharacter: AutoTalentSwapperDB
