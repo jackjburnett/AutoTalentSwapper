@@ -1,5 +1,5 @@
 local addonName, addon = ...
-local panel, specMenu, mode, hint
+local panel, specMenu, mode, hint, prepOnly
 -- Only the settings panel uses this choice. Swap rules always use addon.Spec().
 local editedSpec
 local dropdowns = {}
@@ -74,10 +74,26 @@ local function addRuleMenu(environment, y)
 end
 
 local function refreshRules()
+    prepOnly:SetEnabled(editedSpec ~= nil)
+    prepOnly:SetChecked(editedSpec and addon.Assignment(editedSpec, "dungeonPrepOnly") == true or false)
     for _, button in ipairs(dropdowns) do
         button:SetEnabled(editedSpec ~= nil)
         button:GenerateMenu()
     end
+end
+
+local function addPreparationCheckbox(y)
+    prepOnly = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+    prepOnly:SetSize(24, 24)
+    prepOnly:SetPoint("TOPLEFT", 24, -y)
+    text("GameFontHighlight", 52, y + 5, "Only when a Mythic+ keystone is slotted")
+    text("GameFontHighlightSmall", 52, y + 25, "WoW may still require a cast. Other players' keys may not be detected.")
+    prepOnly:SetScript("OnClick", function(self)
+        if not editedSpec then return end
+        local rules = addon.db.rules
+        rules[editedSpec] = rules[editedSpec] or {}
+        rules[editedSpec].dungeonPrepOnly = self:GetChecked() or nil
+    end)
 end
 
 local function specSelected(id)
@@ -128,10 +144,16 @@ function addon.SetupSettings()
     specMenu:SetupMenu(buildSpecMenu)
     text("GameFontHighlightSmall", 24, 176,
         "Edit loadouts without changing your active specialization. None leaves your talents alone.")
-    for index, environment in ipairs(addon.environments) do
-        addRuleMenu(environment, 204 + (index - 1) * 40)
+    local y = 204
+    for _, environment in ipairs(addon.environments) do
+        addRuleMenu(environment, y)
+        if environment.key == "dungeon" then
+            addPreparationCheckbox(y + 30)
+            y = y + 48
+        end
+        y = y + 40
     end
-    local footerY = 220 + #addon.environments * 40
+    local footerY = y + 16
     text("GameFontHighlightSmall", 24, footerY,
         "Close settings to apply. Use /ats status to inspect the current rule or /ats check to retry.")
     text("GameFontHighlightSmall", 24, footerY + 26,

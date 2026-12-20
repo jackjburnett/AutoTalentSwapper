@@ -1,5 +1,5 @@
 -- Run with Lua 5.1 from the repository root. The addon itself needs no libraries.
-local addon, state, events, panel, shortcut, popup
+local addon, state, events, panel, shortcut, popup, prepOnly
 local menus, timers, messages, labels = {}, {}, {}, {}
 local log = print
 local checks = 0
@@ -29,7 +29,10 @@ C_PvP = {
     GetActiveMatchState = function() return state.matchState or (state.started and 3 or 2) end,
     HasMatchStarted = function() return state.started end,
 }
-C_ChallengeMode = { IsChallengeModeActive = function() return state.key end }
+C_ChallengeMode = {
+    IsChallengeModeActive = function() return state.key end,
+    HasSlottedKeystone = function() return state.slotted == true end,
+}
 function UnitClass(unit)
     assert(unit == "player")
     return "Mage", "MAGE", 8
@@ -124,7 +127,10 @@ end
 
 local widget = {
     RegisterEvent = noop, UnregisterEvent = noop, SetPoint = noop, SetSize = noop,
-    SetEnabled = noop, SetJustifyH = noop, SetDefaultText = noop, SetScrollMode = noop,
+    SetJustifyH = noop, SetDefaultText = noop, SetScrollMode = noop,
+    SetEnabled = function(self, enabled) self.enabled = enabled end,
+    SetChecked = function(self, checked) self.checked = checked end,
+    GetChecked = function(self) return self.checked end,
     SetText = function(self, text) self.text = text end,
     SetScript = function(self, name, fn) self[name] = fn end,
     IsVisible = function(self) return self.shown end,
@@ -146,6 +152,7 @@ function CreateFrame(kind)
     local frame = setmetatable({}, { __index = widget })
     if not events then events = frame end
     if kind == "DropdownButton" then menus[#menus + 1] = frame end
+    if kind == "CheckButton" then prepOnly = frame end
     if kind == "Button" then shortcut = frame end
     return frame
 end
@@ -168,6 +175,11 @@ local function enter(kind)
     state.kind = kind
     fire("PLAYER_ENTERING_WORLD")
     tick()
+end
+local function togglePrepOnly()
+    assert(prepOnly.enabled ~= false)
+    prepOnly:SetChecked(not prepOnly:GetChecked())
+    prepOnly:OnClick()
 end
 
 addon = {}
@@ -196,6 +208,7 @@ shortcut:OnClick()
 check(panel.shown and #menus == 8 and menus[1].current == "Suggest", "settings shortcut and defaults")
 local specs, dungeon = menus[2], menus[5]
 check(specs.current == "Frost (active)" and specs.items.Fire, "defaults to active specialization")
+check(prepOnly and not prepOnly:GetChecked(), "dungeon preparation restriction is opt-in")
 for i = 3, 8 do
     check(menus[i].current == "None", "unassigned dropdown " .. i)
     menus[i].items["Set 12"]()
@@ -224,6 +237,13 @@ check(specs.current == "Frost (active)" and dungeon.current == "Set 12" and not 
     "reopening the panel restores active specialization")
 specs.items.Fire()
 check(dungeon.current == "Set 13", "inactive specialization assignment persists after reopening")
+togglePrepOnly()
+check(addon.db.rules[63].dungeonPrepOnly and not addon.db.rules[64].dungeonPrepOnly,
+    "preparation restriction is stored only for the edited spec")
+specs.items["Frost (active)"]()
+check(not prepOnly:GetChecked(), "returning to active spec restores its unrestricted dungeon rule")
+specs.items.Fire()
+check(prepOnly:GetChecked(), "inactive spec retains its preparation restriction")
 panel:Hide()
 tick()
 check(popup and popup.name == "Set 12" and state.calls == 0, "suggest only")
@@ -565,4 +585,70 @@ for _, mode in ipairs({ "auto", "suggest" }) do
         mode .. " manual check cannot swap outside an instance")
     state.queuedOnly, state.battleground, state.rated = false, false, false
 end
+
+-- A slotted keystone is the preparation window, before the challenge starts.
+fire("PLAYER_LEAVING_WORLD")
+state = { spec = 64, ids = { 11, 12 }, applied = 11, selected = 11, calls = 0, result = result.LoadInProgress }
+addon.db.rules[64] = { dungeon = 12 }
+shortcut:OnClick()
+togglePrepOnly()
+check(addon.db.rules[64].dungeonPrepOnly and addon.db.mode == "suggest", "enabling preparation keeps Suggest")
+panel:Hide()
+enter("party")
+check(not popup and state.calls == 0, "no dungeon suggestion before slotting a key")
+SlashCmdList.AUTOTALENTSWAPPER("check")
+tick()
+check(not popup and state.calls == 0, "manual check respects missing key")
+SlashCmdList.AUTOTALENTSWAPPER("status")
+check(messages[#messages]:find("slotted Mythic+", 1, true), "status explains why the dungeon rule is waiting")
+state.slotted = true
+fire("CHALLENGE_MODE_KEYSTONE_SLOTTED")
+tick()
+check(popup and popup.name == "Set 12" and state.calls == 0, "slotted key offers the dungeon loadout")
+state.slotted = false
+answer(true)
+check(state.calls == 0, "removed key invalidates an open suggestion")
+state.slotted = true
+fire("CHALLENGE_MODE_KEYSTONE_SLOTTED")
+tick()
+check(popup ~= nil, "replacing a removed key allows a fresh suggestion")
+state.slotted = false
+fire("PLAYER_INTERACTION_MANAGER_FRAME_HIDE")
+tick()
+check(not popup, "closing the font with no slotted key dismisses the suggestion")
+state.slotted = true
+fire("CHALLENGE_MODE_KEYSTONE_SLOTTED")
+tick()
+check(popup ~= nil, "a new key can prompt after the font was closed")
+state.key = true
+fire("CHALLENGE_MODE_START")
+tick()
+check(not popup and state.calls == 0, "starting the challenge dismisses the suggestion")
+SlashCmdList.AUTOTALENTSWAPPER("check")
+tick()
+check(not popup and state.calls == 0, "manual check cannot suggest during an active challenge")
+
+shortcut:OnClick()
+check(prepOnly:GetChecked(), "preparation restriction persists across settings visits")
+menus[1].items.Automatic()
+panel:Hide()
+fire("CHALLENGE_MODE_KEYSTONE_SLOTTED")
+tick()
+check(not popup and state.calls == 0, "a slotted key cannot trigger an automatic swap during an active challenge")
+state.key, state.slotted = false, false
+enter("party")
+check(not popup and state.calls == 0, "automatic mode waits for a key")
+state.slotted = true
+fire("CHALLENGE_MODE_KEYSTONE_SLOTTED")
+tick()
+check(not popup and state.calls == 1 and state.request == 12 and addon.db.mode == "auto",
+    "slotted key uses Automatic without prompting")
+state.applied = 12
+fire("TRAIT_CONFIG_UPDATED", 100)
+tick()
+shortcut:OnClick()
+togglePrepOnly()
+check(not addon.db.rules[64].dungeonPrepOnly and addon.db.rules[63].dungeonPrepOnly and addon.db.mode == "auto",
+    "disabling preparation leaves other specs and Automatic unchanged")
+panel:Hide()
 log(checks .. " checks passed")

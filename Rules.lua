@@ -86,7 +86,10 @@ function addon.Target()
     -- silently redirect to a new one with the same name or position.
     for _, option in ipairs(addon.Loadouts(spec)) do
         if option.id == id then
-            return { spec = spec, key = key, id = id, name = option.name, mode = addon.db.mode }
+            return {
+                spec = spec, key = key, id = id, name = option.name, mode = addon.db.mode,
+                prepOnly = key == "dungeon" and addon.db.rules[spec].dungeonPrepOnly == true,
+            }
         end
     end
     return nil, "Assigned loadout is unavailable."

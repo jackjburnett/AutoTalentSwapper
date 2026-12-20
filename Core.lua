@@ -12,7 +12,7 @@ end
 
 local function sameRule(a, b)
     return a and b and a.spec == b.spec and a.key == b.key
-        and a.id == b.id and a.mode == b.mode and a.name == b.name
+        and a.id == b.id and a.mode == b.mode and a.name == b.name and a.prepOnly == b.prepOnly
 end
 
 local function dismiss()
@@ -26,10 +26,17 @@ local function isBG(key)
     return key == "bg" or key == "epic"
 end
 
-local function locked(key)
+local function locked(target)
+    local key = target.key
     if InCombatLockdown() then return "In combat." end
     if UnitIsDeadOrGhost("player") then return "Dead or ghost." end
-    if key == "dungeon" and C_ChallengeMode.IsChallengeModeActive() then return "Mythic+ is active." end
+    if key == "dungeon" then
+        if C_ChallengeMode.IsChallengeModeActive() then return "Mythic+ is active." end
+        -- Mythic difficulty alone also covers runs without a keystone.
+        if target.prepOnly and not C_ChallengeMode.HasSlottedKeystone() then
+            return "Waiting for a slotted Mythic+ keystone."
+        end
+    end
     if isBG(key) then
         local state, match = C_PvP.GetActiveMatchState(), Enum.PvPMatchState
         -- During the countdown, let CanEditTalents make the final decision.
@@ -76,7 +83,7 @@ function addon.Status()
         return
     end
     local active = talents.GetActiveConfigID()
-    local restriction = locked(key)
+    local restriction = locked(target)
     if pending then message("Waiting for a talent swap to finish.")
     elseif restriction then message(restriction)
     elseif not active then message("Talent data is still loading.")
@@ -160,8 +167,10 @@ local function apply(target)
     -- A suggestion may have been open while changing zones, rules or talents.
     if not inWorld or pending or not sameRule(target, addon.Target()) or selected(target) then return end
     local active = talents.GetActiveConfigID()
-    if not active or locked(target.key) or C_Traits.ConfigHasStagedChanges(active) then
-        message("Swap skipped. Check for restrictions or unapplied talent changes.")
+    local restriction = locked(target)
+    if not active or restriction or C_Traits.ConfigHasStagedChanges(active) then
+        if target.prepOnly and restriction then handled = nil end
+        message(restriction or "Swap skipped. Check for restrictions or unapplied talent changes.")
         return
     end
     local allowed, reason = talents.CanEditTalents()
@@ -237,7 +246,8 @@ local function evaluate(retries)
         end
         return
     end
-    if locked(target.key) then
+    if locked(target) then
+        if offered and offered.prepOnly then handled = nil end
         dismiss()
         if bg and retries > 0 and C_PvP.GetActiveMatchState() == Enum.PvPMatchState.Inactive then
             schedule(1, retries - 1)
@@ -315,6 +325,7 @@ local worldEvents = {
     "UPDATE_BATTLEFIELD_STATUS", "PVP_MATCH_STATE_CHANGED", "PVP_MATCH_ACTIVE",
     "PLAYER_ENTERING_BATTLEGROUND", "PLAYER_JOINED_PVP_MATCH", "ACTIVE_COMBAT_CONFIG_CHANGED",
     "CHALLENGE_MODE_START", "CHALLENGE_MODE_RESET", "CHALLENGE_MODE_COMPLETED",
+    "CHALLENGE_MODE_KEYSTONE_SLOTTED", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE",
     "PLAYER_SPECIALIZATION_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
     "PLAYER_ALIVE", "PLAYER_UNGHOST", "TRAIT_CONFIG_LIST_UPDATED",
     "TRAIT_CONFIG_UPDATED", "CONFIG_COMMIT_FAILED",
@@ -338,6 +349,10 @@ events:SetScript("OnEvent", function(self, event, arg)
         if pending and (arg == pending.active or arg == pending.id) then fail() end
     elseif event == "PLAYER_REGEN_ENABLED" and pending and pending.failure then
         cleanUpFailure(pending)
+    elseif event == "CHALLENGE_MODE_KEYSTONE_SLOTTED" then
+        schedule(0)
+    elseif event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
+        if offered and offered.prepOnly then schedule(0) end
     elseif event == "PLAYER_LEAVING_WORLD" then
         inWorld = false
         if timer then timer:Cancel(); timer = nil end

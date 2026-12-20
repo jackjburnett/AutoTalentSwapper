@@ -29,6 +29,8 @@ Close the panel to check your current environment. The addon also checks on logi
 
 Leaving an instance keeps your current talents. The addon ignores any Open World assignments saved by older versions.
 
+Under **Dungeons & Mythic+**, enable **Only when a Mythic+ keystone is slotted** to wait until WoW reports a key in the Font of Power. This option is off by default and saved per specialization. It uses your usual Suggest or Automatic mode. Another player's key may not be visible to your client. WoW can still require a cast, so wait for the swap to finish before starting the run.
+
 For Blitz and rated battlegrounds, assign a loadout under **Battlegrounds, Blitz & RBGs**. The addon retries for up to 10 seconds if talent data is still loading. Type `/ats status` during preparation to see the detected activity, specialization, mode, assigned loadout and any restrictions. This command never changes talents.
 
 ## Game limits
